@@ -182,6 +182,13 @@
 
       <button onclick="goToStep(3)" id="nav-step-3" class="step-pill min-h-[38px] px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-2 transition whitespace-nowrap text-slate-400 hover:text-white">
         <span class="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center font-mono text-xs">3</span>
+        <span>Choose Section</span>
+      </button>
+
+      <i data-lucide="chevron-right" class="w-4 h-4 text-slate-600 shrink-0"></i>
+
+      <button onclick="goToStep(4)" id="nav-step-4" class="step-pill min-h-[38px] px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-2 transition whitespace-nowrap text-slate-400 hover:text-white">
+        <span class="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center font-mono text-xs">4</span>
         <span id="cockpit-title">Live Run Cockpit</span>
       </button>
     </nav>
@@ -326,6 +333,37 @@
               </div>
               <button onclick="connectCadenceSensor()" id="btn-cad-connect" class="min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs shrink-0">Pair</button>
             </div>
+          </section>
+
+          <!-- Rider & bike: weight and setup for watts-per-kilo speed (bike mode) -->
+          <section id="rider-card" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h2 class="font-bold text-sm text-white">Rider &amp; Bike</h2>
+              <span class="text-[11px] font-mono text-slate-400">Saved in this browser</span>
+            </div>
+            <div class="flex gap-2">
+              <select id="rider-profile-select" onchange="selectRiderProfile(this.value)" class="flex-1 min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 text-sm text-white"></select>
+              <button onclick="addRiderProfile()" class="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">New</button>
+              <button onclick="deleteRiderProfile()" class="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-rose-300">Delete</button>
+            </div>
+            <label class="text-xs text-slate-300">Profile name
+              <input id="rider-name" oninput="onRiderFieldsChanged()" class="mt-1 w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-orange-500" />
+            </label>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="text-xs text-slate-300">Rider weight (kg)
+                <input id="rider-kg" type="number" step="0.5" onchange="onRiderFieldsChanged()" class="mt-1 w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-orange-500" />
+              </label>
+              <label class="text-xs text-slate-300">Bike weight (kg)
+                <input id="bike-kg" type="number" step="0.1" onchange="onRiderFieldsChanged()" class="mt-1 w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-orange-500" />
+              </label>
+              <label class="text-xs text-slate-300">CdA (m²)
+                <input id="rider-cda" type="number" step="0.01" onchange="onRiderFieldsChanged()" title="Aero drag area: roughly 0.30 on the hoods, 0.25 on the drops" class="mt-1 w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-orange-500" />
+              </label>
+              <label class="text-xs text-slate-300">Rolling resistance (Crr)
+                <input id="rider-crr" type="number" step="0.001" onchange="onRiderFieldsChanged()" class="mt-1 w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-orange-500" />
+              </label>
+            </div>
+            <div class="text-xs text-slate-400">Total mass <span id="rider-total-kg" class="font-mono text-slate-200">--</span> kg. Speed is worked out from your power, this weight and the route grade, so W/kg drives it.</div>
           </section>
 
           <!-- Machine Profile Presets (Treadmill Mode) -->
@@ -625,7 +663,7 @@
             <span>Calibrate</span>
           </button>
           <button onclick="goToStep(3)" class="min-h-[48px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm sm:text-base flex items-center gap-2 shadow-lg shadow-emerald-600/25 transition">
-            <span id="launch-btn-label">Launch Run Cockpit</span>
+            <span id="launch-btn-label">Choose Section</span>
             <i data-lucide="play" class="w-5 h-5 fill-current"></i>
           </button>
         </div>
@@ -839,7 +877,60 @@
   <!-- ========================================================================
        PAGE 3: MAXIMIZED IPAD MAP & LIVE RUNNING / RIDING COCKPIT
        ======================================================================== -->
-  <main id="step-3" class="step-page hidden flex-1 relative overflow-hidden flex flex-col">
+  <!-- STEP 3: CHOOSE SECTION (between course loading and the live cockpit) -->
+  <main id="step-3" class="step-page hidden flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+    <div class="max-w-3xl mx-auto flex flex-col gap-5">
+      <div>
+        <div class="text-xs font-mono uppercase tracking-wider text-orange-400 font-bold">Step 3 of 4 · Choose section</div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">Choose your section</h1>
+        <p class="text-sm text-slate-400 mt-1">Ride or run only part of the course. Distances count from the course start. Confirm the section here, then go to the cockpit.</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+        <canvas id="sec-preview-canvas" class="w-full h-36 block"></canvas>
+      </div>
+      <div class="rounded-2xl overflow-hidden border border-slate-800">
+    <!-- RECCE SECTION BAR: sits under the map so the course can be trimmed before starting -->
+    <div id="section-bar" class="shrink-0 bg-slate-950 border-t border-slate-800 px-3 py-2.5 flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+          <i data-lucide="scissors" class="w-4 h-4"></i>
+          <span>RECCE SECTION</span>
+        </span>
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="sec-summary" class="text-[11px] font-mono text-slate-400 truncate"></span>
+          <button id="sec-confirm-btn" onclick="confirmSection()" class="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shrink-0">Confirm</button>
+          <button id="sec-edit-btn" onclick="editSection()" class="hidden min-h-[34px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0">Edit</button>
+          <button onclick="resetSection()" class="min-h-[34px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0">Whole Course</button>
+        </div>
+      </div>
+
+      <div id="sec-row-start" class="flex items-center gap-3">
+        <span class="w-12 text-xs font-bold text-slate-300 shrink-0">Start</span>
+        <div class="flex items-center gap-1 shrink-0">
+          <input type="number" id="sec-start-km" step="0.001" min="0" value="0.000" onchange="onSectionFromKm('start')" class="w-24 min-h-[38px] bg-slate-900 border border-slate-700 rounded-lg px-2 font-mono text-sm font-bold text-emerald-400 focus:outline-none focus:border-orange-500" />
+          <span class="text-xs text-slate-500 font-mono">km</span>
+        </div>
+        <input type="range" id="sec-start" min="0" max="0" step="1" value="0" oninput="onSectionChanged('start')" class="flex-1 min-w-0" />
+      </div>
+
+      <div id="sec-row-end" class="flex items-center gap-3">
+        <span class="w-12 text-xs font-bold text-slate-300 shrink-0">End</span>
+        <div class="flex items-center gap-1 shrink-0">
+          <input type="number" id="sec-end-km" step="0.001" min="0" value="0.000" onchange="onSectionFromKm('end')" class="w-24 min-h-[38px] bg-slate-900 border border-slate-700 rounded-lg px-2 font-mono text-sm font-bold text-emerald-400 focus:outline-none focus:border-orange-500" />
+          <span class="text-xs text-slate-500 font-mono">km</span>
+        </div>
+        <input type="range" id="sec-end" min="0" max="0" step="1" value="0" oninput="onSectionChanged('end')" class="flex-1 min-w-0" />
+      </div>
+    </div>
+      </div>
+      <div class="flex justify-between gap-3">
+        <button onclick="goToStep(2)" class="min-h-[48px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm">Back</button>
+        <button onclick="goToStep(4)" class="min-h-[48px] px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">Next: Live Cockpit</button>
+      </div>
+    </div>
+  </main>
+
+  <main id="step-4" class="step-page hidden flex-1 relative overflow-hidden flex flex-col">
 
     <!-- FULL-BLEED MAXIMIZED LEAFLET MAP -->
     <div id="map-container" class="relative flex-1 w-full h-full">
@@ -889,7 +980,7 @@
               </div>
               <button onclick="shiftVirtualGear(1)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-orange-400 font-mono font-black text-base flex items-center justify-center">+</button>
             </div>
-            <div class="text-[11px] font-mono text-slate-400 text-center">Shift Offset: <strong id="hud-gear-offset" class="text-orange-300">0.0%</strong></div>
+            <div class="text-[11px] font-mono text-slate-400 text-center">Resistance <strong id="hud-gear-offset" class="text-orange-300">×1.00</strong></div>
           </div>
 
           <!-- 4. LIVE INCLINE / EFFECTIVE GRADE -->
@@ -996,7 +1087,8 @@
                 <span id="start-btn-label">Start Run</span>
               </button>
 
-              <button onclick="resetWorkout()" class="min-h-[46px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition" title="Reset Session">
+              <button id="btn-hud-finish" onclick="finishActivity()" class="min-h-[46px] px-3.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition">Finish</button>
+              <button id="btn-hud-reset" onclick="resetWorkout()" class="min-h-[46px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition" title="Reset Session">
                 <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
                 <span class="hidden sm:inline">Reset</span>
               </button>
@@ -1036,39 +1128,6 @@
 
     </div>
 
-    <!-- RECCE SECTION BAR: sits under the map so the course can be trimmed before starting -->
-    <div id="section-bar" class="shrink-0 bg-slate-950 border-t border-slate-800 px-3 py-2.5 flex flex-col gap-2">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
-          <i data-lucide="scissors" class="w-4 h-4"></i>
-          <span>RECCE SECTION</span>
-        </span>
-        <div class="flex items-center gap-2 min-w-0">
-          <span id="sec-summary" class="text-[11px] font-mono text-slate-400 truncate"></span>
-          <button id="sec-confirm-btn" onclick="confirmSection()" class="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shrink-0">Confirm</button>
-          <button id="sec-edit-btn" onclick="editSection()" class="hidden min-h-[34px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0">Edit</button>
-          <button onclick="resetSection()" class="min-h-[34px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0">Whole Course</button>
-        </div>
-      </div>
-
-      <div id="sec-row-start" class="flex items-center gap-3">
-        <span class="w-12 text-xs font-bold text-slate-300 shrink-0">Start</span>
-        <div class="flex items-center gap-1 shrink-0">
-          <input type="number" id="sec-start-km" step="0.001" min="0" value="0.000" onchange="onSectionFromKm('start')" class="w-24 min-h-[38px] bg-slate-900 border border-slate-700 rounded-lg px-2 font-mono text-sm font-bold text-emerald-400 focus:outline-none focus:border-orange-500" />
-          <span class="text-xs text-slate-500 font-mono">km</span>
-        </div>
-        <input type="range" id="sec-start" min="0" max="0" step="1" value="0" oninput="onSectionChanged('start')" class="flex-1 min-w-0" />
-      </div>
-
-      <div id="sec-row-end" class="flex items-center gap-3">
-        <span class="w-12 text-xs font-bold text-slate-300 shrink-0">End</span>
-        <div class="flex items-center gap-1 shrink-0">
-          <input type="number" id="sec-end-km" step="0.001" min="0" value="0.000" onchange="onSectionFromKm('end')" class="w-24 min-h-[38px] bg-slate-900 border border-slate-700 rounded-lg px-2 font-mono text-sm font-bold text-emerald-400 focus:outline-none focus:border-orange-500" />
-          <span class="text-xs text-slate-500 font-mono">km</span>
-        </div>
-        <input type="range" id="sec-end" min="0" max="0" step="1" value="0" oninput="onSectionChanged('end')" class="flex-1 min-w-0" />
-      </div>
-    </div>
   </main>
 
   <!-- ========================================================================
@@ -1169,6 +1228,12 @@
       isRunning: false,
       autoFollow: true,
       minimalMapMode: false,
+      activityState: 'idle', // 'idle' | 'live' | 'paused' | 'finished'
+      cadenceMeasured: false, // true once a real cadence reading arrives
+      wkg: null, // watts per kilo
+      rider: null, // active rider/bike numbers, see applyActiveProfileToRider()
+      profileStore: null, // saved rider profiles
+      mode: null, // 'treadmill' | 'bike', chosen on start-up
       autoInclineLocked: false,
       headingUp: false,
       headingVec: null,
@@ -1310,7 +1375,7 @@
     function goToStep(stepNum) {
       appState.currentStep = stepNum;
 
-      [1, 2, 3].forEach(n => {
+      [1, 2, 3, 4].forEach(n => {
         const page = document.getElementById(`step-${n}`);
         const navBtn = document.getElementById(`nav-step-${n}`);
         if (n === stepNum) {
@@ -1324,6 +1389,8 @@
         }
       });
 
+      if (stepNum === 3) drawPage2PreviewCanvas('sec-preview-canvas');
+      if (stepNum === 4 && map) setTimeout(() => map.invalidateSize(), 60);
       if (stepNum === 2) {
         document.getElementById('p2-range-label').textContent =
           `${appState.calibration.minIncline.toFixed(1)}% to +${appState.calibration.maxIncline.toFixed(1)}%`;
@@ -1383,18 +1450,29 @@
     // ============================================================================
     // 2. ZWIFT RIDE HANDLEBAR BLE & VIRTUAL GEARING ENGINE
     // ============================================================================
-    function getVirtualGearOffsetPct() {
-      if (appState.mode !== 'bike') return 0;
+    // Virtual gears: 24 gears spread geometrically across a 1.8–3.7 chainring-to-cog range
+    function getGearRatio(gearIdx) {
+      const n = Math.max(2, appState.virtualGear.totalGears);
+      return 1.8 * Math.pow(3.7 / 1.8, (gearIdx - 1) / (n - 1));
+    }
+
+    // Resistance multiplier against the neutral gear. Higher gears push harder on the trainer.
+    function getGearFactor() {
+      if (appState.mode !== 'bike') return 1;
       const vg = appState.virtualGear;
-      const neutralGear = Math.ceil(vg.totalGears / 2);
-      return Math.round((vg.currentGear - neutralGear) * vg.stepPct * 100) / 100;
+      const neutral = Math.ceil(vg.totalGears / 2);
+      return getGearRatio(vg.currentGear) / getGearRatio(neutral);
+    }
+
+    // Trainer grade for a route grade in the current gear: the gradient is scaled by the gear factor
+    function gearAdjustedGradePct(routePct, factor) {
+      return routePct * factor;
     }
 
     function updateVirtualGearUI() {
       const vg = appState.virtualGear;
-      const offset = getVirtualGearOffsetPct();
-      const sign = offset > 0 ? '+' : '';
-      const label = `Gear ${vg.currentGear}/${vg.totalGears} (${sign}${offset.toFixed(1)}%)`;
+      const factor = getGearFactor();
+      const label = `Gear ${vg.currentGear}/${vg.totalGears} (×${factor.toFixed(2)})`;
 
       const pill = document.getElementById('zr-live-pill');
       if (pill) pill.textContent = label;
@@ -1402,14 +1480,14 @@
       const p1Read = document.getElementById('p1-vg-readout');
       const p1Off = document.getElementById('p1-vg-offset');
       if (p1Read) p1Read.textContent = `G${vg.currentGear}`;
-      if (p1Off) p1Off.textContent = `Offset: ${sign}${offset.toFixed(1)}%`;
+      if (p1Off) p1Off.textContent = `Resistance ×${factor.toFixed(2)}`;
 
       const hudNum = document.getElementById('hud-gear-num');
       const hudMax = document.getElementById('hud-gear-max');
       const hudOff = document.getElementById('hud-gear-offset');
       if (hudNum) hudNum.textContent = vg.currentGear;
       if (hudMax) hudMax.textContent = `/${vg.totalGears}`;
-      if (hudOff) hudOff.textContent = `${sign}${offset.toFixed(1)}%`;
+      if (hudOff) hudOff.textContent = `×${factor.toFixed(2)}`;
     }
 
     function onVirtualGearConfigChanged() {
@@ -1431,14 +1509,10 @@
       if (next === vg.currentGear) return;
       vg.currentGear = next;
       updateVirtualGearUI();
-
-      const offset = getVirtualGearOffsetPct();
-      const sign = offset > 0 ? '+' : '';
       if (appState.mode === 'bike') {
-        // Immediate shift response (bypasses cooldown)
+        // Immediate response, bypassing the command cooldown
         dispatchCalibratedTargetIncline(appState.baseRouteGradePct, true);
       }
-      showToast(`Gear ${vg.currentGear}/${vg.totalGears} (${sign}${offset.toFixed(1)}% grade offset)`, 'info');
     }
 
     function resetVirtualGearNeutral() {
@@ -1447,7 +1521,6 @@
       if (appState.mode === 'bike') {
         dispatchCalibratedTargetIncline(appState.baseRouteGradePct, true);
       }
-      showToast(`Virtual gear reset to neutral (G${appState.virtualGear.currentGear})`, 'info');
     }
 
     function saveVirtualGears() {
@@ -1943,10 +2016,10 @@
         return;
       }
 
-      if (d.powerW !== undefined) appState.powerW = d.powerW;
-      if (d.cadenceRpm !== undefined && !appState.cadenceDevice) appState.cadenceRpm = d.cadenceRpm;
+      if (d.powerW !== undefined) { appState.powerW = d.powerW; if (appState.mode === 'bike') updateBikePhysics(); }
+      if (d.cadenceRpm !== undefined && !appState.cadenceDevice) { appState.cadenceRpm = d.cadenceRpm; appState.cadenceMeasured = true; }
       if (d.heartRate !== undefined && !appState.hrDevice) appState.hrBpm = d.heartRate;
-      if (d.speedKmh !== undefined) {
+      if (d.speedKmh !== undefined && appState.mode !== 'bike') {
         appState.rawSpeedKmh = d.speedKmh;
         appState.speedKmh = appState.mode === 'bike' ? d.speedKmh : d.speedKmh * appState.calibration.speedFactor;
       }
@@ -1970,6 +2043,10 @@
     let cscPrev = null;
 
     function openModeSelect() {
+      if (activityLocked()) {
+        showToast('Finish the activity before changing mode.', 'warn');
+        return;
+      }
       document.getElementById('mode-overlay').classList.remove('hidden');
     }
 
@@ -1988,20 +2065,213 @@
     function applyActivityWords() {
       const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = act(text); };
       set('cockpit-title', 'Live Run Cockpit');
-      set('launch-btn-label', 'Launch Run Cockpit');
+      set('launch-btn-label', 'Choose Section');
       set('start-btn-label', 'Start Run');
       set('hint-hills', 'Helpful when running big hills on 8%–15% decks');
       set('hint-runner', 'Commands incline motor slightly ahead of runner position');
       set('splits-empty-cell', 'No completed kilometer splits yet. Keep running!');
     }
 
+    // ============================================================================
+    // 2d. RIDER PROFILES, POWER-DRIVEN BIKE SPEED & ACTIVITY LOCK
+    // ============================================================================
+    const PROFILE_STORE_KEY = 'strataFtms.profiles.v1';
+
+    function defaultProfile() {
+      return { id: 'rider-1', name: 'Rider 1', riderKg: 75, bikeKg: 9, cda: 0.32, crr: 0.005 };
+    }
+
+    function loadProfileStore() {
+      try {
+        const raw = localStorage.getItem(PROFILE_STORE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length) return parsed;
+        }
+      } catch (_) {}
+      return { profiles: [defaultProfile()], activeId: 'rider-1' };
+    }
+
+    function saveProfileStore() {
+      try { localStorage.setItem(PROFILE_STORE_KEY, JSON.stringify(appState.profileStore)); } catch (_) {}
+    }
+
+    function activeProfile() {
+      const s = appState.profileStore;
+      return s.profiles.find(p => p.id === s.activeId) || s.profiles[0];
+    }
+
+    function applyActiveProfileToRider() {
+      const p = activeProfile();
+      appState.rider = { riderKg: p.riderKg, bikeKg: p.bikeKg, cda: p.cda, crr: p.crr };
+    }
+
+    function ensureProfiles() {
+      if (!appState.profileStore) appState.profileStore = loadProfileStore();
+      if (!appState.rider) applyActiveProfileToRider();
+    }
+
+    function numberOr(id, fallback, min, max) {
+      const v = parseFloat(document.getElementById(id).value);
+      if (isNaN(v)) return fallback;
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function renderRiderCard() {
+      ensureProfiles();
+      const s = appState.profileStore;
+      const sel = document.getElementById('rider-profile-select');
+      sel.innerHTML = s.profiles.map(p => `<option value="${escapeXml(p.id)}">${escapeXml(p.name)}</option>`).join('');
+      sel.value = s.activeId;
+      const p = activeProfile();
+      document.getElementById('rider-name').value = p.name;
+      document.getElementById('rider-kg').value = p.riderKg;
+      document.getElementById('bike-kg').value = p.bikeKg;
+      document.getElementById('rider-cda').value = p.cda;
+      document.getElementById('rider-crr').value = p.crr;
+      document.getElementById('rider-total-kg').textContent = (p.riderKg + p.bikeKg).toFixed(1);
+    }
+
+    function onRiderFieldsChanged() {
+      ensureProfiles();
+      const p = activeProfile();
+      p.name = document.getElementById('rider-name').value.trim() || 'Rider';
+      p.riderKg = numberOr('rider-kg', p.riderKg, 30, 200);
+      p.bikeKg = numberOr('bike-kg', p.bikeKg, 3, 30);
+      p.cda = numberOr('rider-cda', p.cda, 0.15, 0.6);
+      p.crr = numberOr('rider-crr', p.crr, 0.001, 0.02);
+      applyActiveProfileToRider();
+      saveProfileStore();
+      renderRiderCard();
+    }
+
+    function selectRiderProfile(id) {
+      ensureProfiles();
+      appState.profileStore.activeId = id;
+      saveProfileStore();
+      applyActiveProfileToRider();
+      renderRiderCard();
+    }
+
+    function addRiderProfile() {
+      ensureProfiles();
+      const base = activeProfile();
+      const id = 'rider-' + Date.now();
+      appState.profileStore.profiles.push({ ...base, id, name: 'New rider' });
+      appState.profileStore.activeId = id;
+      saveProfileStore();
+      applyActiveProfileToRider();
+      renderRiderCard();
+    }
+
+    function deleteRiderProfile() {
+      ensureProfiles();
+      const s = appState.profileStore;
+      if (s.profiles.length <= 1) {
+        showToast('Keep at least one rider profile.', 'warn');
+        return;
+      }
+      s.profiles = s.profiles.filter(p => p.id !== s.activeId);
+      s.activeId = s.profiles[0].id;
+      saveProfileStore();
+      applyActiveProfileToRider();
+      renderRiderCard();
+    }
+
+    function totalMassKg() {
+      return appState.rider.riderKg + appState.rider.bikeKg;
+    }
+
+    /**
+     * Steady-state speed (m/s) at which the power reaching the wheel balances road load:
+     * P = v * (m g (sin θ + Crr cos θ) + ½ ρ CdA v²). Solved by bisection.
+     */
+    function solveBikeSpeedMs(wheelPowerW, gradePct) {
+      if (wheelPowerW <= 0) return 0;
+      const r = appState.rider;
+      const m = totalMassKg();
+      const theta = Math.atan(gradePct / 100);
+      const gravityAndRolling = m * 9.81 * (Math.sin(theta) + r.crr * Math.cos(theta));
+      const f = v => v * (gravityAndRolling + 0.5 * 1.225 * r.cda * v * v) - wheelPowerW;
+      let lo = 0, hi = 30;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (f(mid) > 0) hi = mid; else lo = mid;
+      }
+      return (lo + hi) / 2;
+    }
+
+    /**
+     * Bike mode: speed comes from rider power (W/kg), total mass, route grade and drag.
+     * Cadence follows the gear unless a real cadence reading is arriving.
+     * Returns the speed in m/s.
+     */
+    function updateBikePhysics() {
+      if (appState.mode !== 'bike') return 0;
+      ensureProfiles();
+      const P = Math.max(0, appState.powerW || 0);
+      const v = solveBikeSpeedMs(P * 0.97, appState.baseRouteGradePct || 0); // 0.97: drivetrain losses
+      appState.rawSpeedKmh = v * 3.6;
+      appState.speedKmh = v * 3.6;
+      appState.wkg = P / appState.rider.riderKg;
+      if (!appState.cadenceMeasured) {
+        const ratio = getGearRatio(appState.virtualGear.currentGear);
+        appState.cadenceRpm = Math.round(v * 60 / (2.1 * ratio)); // 2.1 m wheel circumference
+      }
+      return v;
+    }
+
+    function activityLocked() {
+      return appState.activityState === 'live' || appState.activityState === 'paused';
+    }
+
+    function setControlEnabled(id, enabled) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.disabled = !enabled;
+      el.classList.toggle('opacity-40', !enabled);
+      el.classList.toggle('cursor-not-allowed', !enabled);
+    }
+
+    function updateActivityLock() {
+      const locked = activityLocked();
+      const finished = appState.activityState === 'finished';
+      setControlEnabled('global-mode-btn', !locked);
+      setControlEnabled('btn-hud-start-pause', !finished);
+      setControlEnabled('btn-hud-finish', locked);
+      setControlEnabled('btn-hud-reset', !locked);
+    }
+
+    function finishActivity() {
+      if (!activityLocked()) return;
+      appState.isRunning = false;
+      if (appState.bleConnected) sendFTMSCommand(new Uint8Array([OP_STOP_OR_PAUSE, 0x01]), 'Stop (0x08, 0x01)');
+      if (appState.simActive) {
+        appState.rawSpeedKmh = 0;
+        appState.speedKmh = 0;
+        appState.powerW = 0;
+      }
+      appState.activityState = 'finished';
+      updateStartPauseUI();
+      document.querySelector('#btn-hud-start-pause span').textContent = 'Finished';
+      updateActivityLock();
+      updateTelemetryHUD();
+      showToast('Activity finished. Export the GPX, or reset to start another.', 'success');
+    }
+
     function setMode(mode) {
+      if (mode !== appState.mode && activityLocked()) {
+        showToast('Finish the activity before changing mode.', 'warn');
+        return;
+      }
       appState.mode = mode;
       const isBike = mode === 'bike';
       applyActivityWords();
       document.getElementById('mode-overlay').classList.add('hidden');
 
       document.getElementById('global-mode-btn').textContent = isBike ? 'INDOOR BIKE' : 'TREADMILL';
+      document.getElementById('rider-card').classList.toggle('hidden', !isBike);
+      if (isBike) renderRiderCard();
       document.getElementById('p1-main-heading').textContent = isBike
         ? 'Connect Smart Trainer & Zwift Ride'
         : 'Connect & Calibrate Treadmill';
@@ -2181,6 +2451,7 @@
         device.addEventListener('gattserverdisconnected', () => {
           appState.cadenceRpm = null;
           appState.cadenceDevice = null;
+          appState.cadenceMeasured = false;
           setSensorStatus('cad', 'Disconnected', false);
           updateTelemetryHUD();
         });
@@ -2208,6 +2479,7 @@
         else if (dSec >= 5) appState.cadenceRpm = 0;
       }
       cscPrev = { revs, t };
+      appState.cadenceMeasured = true;
       updateTelemetryHUD();
     }
 
@@ -2215,6 +2487,7 @@
       const dv = event.target.value;
       if (dv.byteLength < 4) return;
       appState.cadenceRpm = dv.getUint8(3);
+      appState.cadenceMeasured = true;
       updateTelemetryHUD();
     }
 
@@ -2468,9 +2741,9 @@
       const cal = appState.calibration;
       appState.baseRouteGradePct = desiredGradePct;
 
-      // Add Virtual Gear grade offset in Bike Mode
-      const gearOffset = appState.mode === 'bike' ? getVirtualGearOffsetPct() : 0;
-      let effectiveGrade = desiredGradePct + gearOffset;
+      // Virtual gears scale the trainer's resistance (bike mode only; factor is 1 on a treadmill)
+      const gearFactor = getGearFactor();
+      let effectiveGrade = gearAdjustedGradePct(desiredGradePct, gearFactor);
 
       let effectiveMin = cal.supportsDecline ? cal.minIncline : 0.0;
       if (!cal.supportsDecline && effectiveGrade < 0) {
@@ -2501,7 +2774,7 @@
       if (appState.mode === 'bike') {
         await sendFTMSCommand(
           bikeSimulationBytes(cleanTarget),
-          `Set Bike Grade (0x11): ${cleanTarget.toFixed(1)}% (Route ${desiredGradePct.toFixed(1)}% + Gear ${gearOffset >= 0 ? '+' : ''}${gearOffset.toFixed(1)}%)`
+          `Set Bike Grade (0x11): ${cleanTarget.toFixed(1)}% (Route ${desiredGradePct.toFixed(1)}% × Gear ${gearFactor.toFixed(2)})`
         );
         if (appState.simActive) {
           appState.actualInclinePct = cleanTarget;
@@ -2620,31 +2893,9 @@
       if (!appState.simActive || !appState.isRunning) return;
 
       if (appState.mode === 'bike') {
-        // Estimate road speed from power, route grade, and virtual gear ratio
-        const P = Math.max(40, appState.simBikePowerW);
-        appState.powerW = P;
-        const gradeDec = Math.max(-0.08, Math.min(0.35, appState.baseRouteGradePct / 100));
-        const massKg = 92; // rider + bike
-        const g = 9.81;
-        // Solve approximate steady-state speed (m/s)
-        let vMs = 8.0;
-        for (let iter = 0; iter < 5; iter++) {
-          const fGrav = massKg * g * Math.sin(Math.atan(gradeDec));
-          const fRoll = massKg * g * 0.004;
-          const fAero = 0.5 * 1.225 * 0.34 * vMs * vMs;
-          const totalResist = Math.max(8, fGrav + fRoll + fAero);
-          vMs = 0.6 * vMs + 0.4 * (P / totalResist);
-        }
-        vMs = Math.max(1.5, Math.min(18.0, vMs));
-        appState.rawSpeedKmh = vMs * 3.6;
-        appState.speedKmh = appState.rawSpeedKmh;
-
-        // Model cadence response to virtual gear selection
-        const neutralGear = Math.ceil(appState.virtualGear.totalGears / 2);
-        const gearDelta = appState.virtualGear.currentGear - neutralGear;
-        appState.cadenceRpm = Math.max(55, Math.min(115, Math.round(88 - gearDelta * 2.2)));
-
-        advanceRunnerDistance(vMs * 0.25);
+        appState.powerW = Math.max(40, appState.simBikePowerW);
+        const v = updateBikePhysics() || 0;
+        advanceRunnerDistance(v * 0.25);
         return;
       }
 
@@ -3670,7 +3921,13 @@
     // 7. WORKOUT CLOCK, SPLITS, TELEMETRY HUD & GPX/CSV EXPORT
     // ============================================================================
     function toggleWorkoutState() {
+      if (appState.activityState === 'finished') {
+        showToast('This activity is finished. Reset to start a new one.', 'warn');
+        return;
+      }
       appState.isRunning = !appState.isRunning;
+      appState.activityState = appState.isRunning ? 'live' : 'paused';
+      updateActivityLock();
       updateStartPauseUI();
       if (appState.isRunning) setSectionBarOpen(false);
 
@@ -3712,7 +3969,14 @@
     }
 
     function resetWorkout() {
+      if (activityLocked()) {
+        showToast('Finish the activity before resetting.', 'warn');
+        return;
+      }
+      appState.activityState = 'idle';
       appState.isRunning = false;
+      appState.wkg = null;
+      appState.cadenceMeasured = false;
       appState.distanceMeters = 0;
       appState.totalAscentMeters = 0;
       appState.elapsedSeconds = 0;
@@ -3733,6 +3997,7 @@
       syncRunnerPositionOnRoute(true);
       updateTelemetryHUD();
       showToast('Workout metrics reset.', 'info');
+      updateActivityLock();
     }
 
     function workoutHeartbeatTick() {
@@ -3755,6 +4020,9 @@
           inclinePct: appState.targetInclinePct,
           powerW: appState.powerW,
           cadenceRpm: appState.cadenceRpm,
+          gear: appState.virtualGear.currentGear,
+          gearFactor: getGearFactor(),
+          wkg: appState.wkg,
           hrBpm: appState.hrBpm,
           distMeters: appState.distanceMeters
         });
@@ -3872,7 +4140,8 @@
 
       if (appState.mode === 'bike') {
         document.getElementById('hud-pace').textContent = appState.powerW !== null ? Math.round(appState.powerW) : '--';
-        document.getElementById('hud-pace-unit').textContent = 'W';
+        const wkgTxt = appState.wkg != null ? appState.wkg.toFixed(2) : '--';
+        document.getElementById('hud-pace-unit').textContent = `W · ${wkgTxt} W/kg`;
         document.getElementById('hud-pace-label').textContent = 'Power';
       } else {
         document.getElementById('hud-pace').textContent = formatPace(appState.speedKmh, isImp);
@@ -3920,29 +4189,69 @@
         showToast(act('Run for a few seconds first so trackpoints are recorded!'), 'warn');
         return;
       }
+      ensureProfiles();
       const isBike = appState.mode === 'bike';
       const startTime = appState.recordedTrack[0].timeIso;
-      const ptsXml = appState.recordedTrack.map(pt => `
+      const endTime = appState.recordedTrack[appState.recordedTrack.length - 1].timeIso;
+      const rider = appState.rider;
+      const activityName = `Virtual ${isBike ? 'Ride' : 'Run'} - ${appState.route.name}`;
+      const sec = appState.section;
+      const sectionText = sec ? `Section ${(sec.startM / 1000).toFixed(2)}-${(sec.endM / 1000).toFixed(2)} km` : 'Whole course';
+      const description = `Virtual ${isBike ? 'indoor bike ride' : 'treadmill run'} recorded with StrataFTMS Pro. ${sectionText}. Rider ${activeProfile().name}: ${rider.riderKg} kg, bike ${rider.bikeKg} kg, CdA ${rider.cda}, Crr ${rider.crr}.`;
+
+      const ptsXml = appState.recordedTrack.map(pt => {
+        const wkg = pt.powerW != null ? (pt.powerW / rider.riderKg).toFixed(2) : null;
+        return `
       <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}">
         <ele>${pt.ele.toFixed(1)}</ele>
         <time>${pt.timeIso}</time>
         <extensions>
-          <speed>${(pt.speedKmh / 3.6).toFixed(2)}</speed>
-          <incline>${pt.inclinePct.toFixed(1)}</incline>
-          ${pt.powerW !== null ? `<power>${Math.round(pt.powerW)}</power>` : ''}
-          ${pt.cadenceRpm !== null ? `<cadence>${Math.round(pt.cadenceRpm)}</cadence>` : ''}
-          ${pt.hrBpm !== null ? `<hr>${Math.round(pt.hrBpm)}</hr>` : ''}
+          <gpxtpx:TrackPointExtension>
+            ${pt.hrBpm != null ? `<gpxtpx:hr>${Math.round(pt.hrBpm)}</gpxtpx:hr>` : ''}
+            ${pt.cadenceRpm != null ? `<gpxtpx:cad>${Math.round(pt.cadenceRpm)}</gpxtpx:cad>` : ''}
+          </gpxtpx:TrackPointExtension>
+          <strata:speed_ms>${(pt.speedKmh / 3.6).toFixed(3)}</strata:speed_ms>
+          <strata:distance_m>${pt.distMeters.toFixed(1)}</strata:distance_m>
+          <strata:grade_pct>${pt.inclinePct.toFixed(1)}</strata:grade_pct>
+          ${pt.powerW != null ? `<strata:power_w>${Math.round(pt.powerW)}</strata:power_w>` : ''}
+          ${wkg !== null ? `<strata:wkg>${wkg}</strata:wkg>` : ''}
+          ${pt.gear != null ? `<strata:gear>${pt.gear}</strata:gear>` : ''}
+          ${pt.gearFactor != null ? `<strata:resistance_factor>${pt.gearFactor.toFixed(3)}</strata:resistance_factor>` : ''}
         </extensions>
-      </trkpt>`).join('');
+      </trkpt>`;
+      }).join('');
 
       const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="StrataFTMS Pro" xmlns="http://www.topografix.com/GPX/1/1">
-  <metadata><name>${escapeXml(appState.route.name)} (${isBike ? 'Indoor Bike' : 'Treadmill'})</name><time>${startTime}</time></metadata>
-  <trk><name>${escapeXml(appState.route.name)}</name><type>${isBike ? 'cycling' : 'running'}</type><trkseg>${ptsXml}</trkseg></trk>
+<gpx version="1.1" creator="StrataFTMS Pro" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:strata="urn:strataftms:v1">
+  <metadata>
+    <name>${escapeXml(activityName)}</name>
+    <desc>${escapeXml(description)}</desc>
+    <time>${startTime}</time>
+  </metadata>
+  <trk>
+    <name>${escapeXml(activityName)}</name>
+    <desc>${escapeXml(description)}</desc>
+    <type>${isBike ? 'cycling' : 'running'}</type>
+    <extensions>
+      <strata:virtual>true</strata:virtual>
+      <strata:mode>${isBike ? 'indoor-bike' : 'treadmill'}</strata:mode>
+      <strata:section>${escapeXml(sectionText)}</strata:section>
+      <strata:start_time>${startTime}</strata:start_time>
+      <strata:end_time>${endTime}</strata:end_time>
+      <strata:rider_kg>${rider.riderKg}</strata:rider_kg>
+      <strata:bike_kg>${rider.bikeKg}</strata:bike_kg>
+      <strata:cda>${rider.cda}</strata:cda>
+      <strata:crr>${rider.crr}</strata:crr>
+      <strata:distance_m>${appState.distanceMeters.toFixed(1)}</strata:distance_m>
+      <strata:elapsed_s>${appState.elapsedSeconds}</strata:elapsed_s>
+    </extensions>
+    <trkseg>${ptsXml}
+    </trkseg>
+  </trk>
 </gpx>`;
 
-      triggerDownload(gpx, `StrataFTMS_${Date.now()}.gpx`, 'application/gpx+xml');
-      showToast('Exported Strava-ready GPX activity!', 'success');
+      triggerDownload(gpx, `StrataFTMS_Virtual${isBike ? 'Ride' : 'Run'}_${Date.now()}.gpx`, 'application/gpx+xml');
+      showToast('Exported virtual GPX. When uploading, choose Virtual Ride or Virtual Run.', 'success');
     }
 
     function exportWorkoutCSV() {
