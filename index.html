@@ -347,7 +347,7 @@
               <button onclick="deleteRiderProfile()" class="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-rose-300">Delete</button>
             </div>
             <label class="text-xs text-slate-300">Profile name
-              <input id="rider-name" oninput="onRiderFieldsChanged()" class="mt-1 w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-orange-500" />
+              <input id="rider-name" oninput="onRiderNameTyped()" onblur="onRiderNameDone()" class="mt-1 w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-orange-500" />
             </label>
             <div class="grid grid-cols-2 gap-3">
               <label class="text-xs text-slate-300">Rider weight (kg)
@@ -470,12 +470,6 @@
                   <option value="24" selected>24-Speed (1–24)</option>
                 </select>
                 <div class="text-[11px] text-slate-500 mt-1">Middle gear = 0.0% neutral</div>
-              </div>
-
-              <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <label class="text-xs font-semibold text-slate-400 block mb-1.5">Grade Step / Shift (%)</label>
-                <input type="number" id="vg-step-pct" value="0.75" step="0.25" min="0.25" max="3.0" onchange="onVirtualGearConfigChanged()" class="w-full min-h-[42px] bg-slate-900 border border-slate-700 rounded-lg px-3 font-mono text-base font-extrabold text-orange-400 focus:outline-none focus:border-orange-500" />
-                <div class="text-[11px] text-slate-500 mt-1">Added/subtracted per click</div>
               </div>
 
               <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex flex-col justify-between">
@@ -885,7 +879,10 @@
         <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">Choose your section</h1>
         <p class="text-sm text-slate-400 mt-1">Ride or run only part of the course. Distances count from the course start. Confirm the section here, then go to the cockpit.</p>
       </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+      <div class="rounded-2xl overflow-hidden border border-slate-800">
+        <div id="sec-map" class="w-full h-80 bg-slate-900"></div>
+      </div>
+      <div id="sec-preview-wrapper" class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
         <canvas id="sec-preview-canvas" class="w-full h-36 block"></canvas>
       </div>
       <div class="rounded-2xl overflow-hidden border border-slate-800">
@@ -1063,7 +1060,7 @@
       </div>
 
       <!-- BOTTOM FLOATING DOCK: Mini Elevation Strip + Run/Ride Controls + Simulator Throttle -->
-      <div id="cockpit-bottom-dock" class="absolute bottom-3 left-3 right-3 z-20 pointer-events-none">
+      <div id="cockpit-bottom-dock" class="absolute left-3 right-3 z-20 pointer-events-none" style="bottom: calc(env(safe-area-inset-bottom, 0px) + 7rem);">
         <div class="max-w-[1600px] mx-auto w-full bg-slate-950/90 backdrop-blur-md border border-slate-800/95 rounded-2xl p-3 shadow-2xl pointer-events-auto flex flex-col gap-2.5">
 
           <!-- Live Mini Elevation & Grade Strip (Click to scrub position) -->
@@ -1256,7 +1253,6 @@
       virtualGear: {
         totalGears: 24,
         currentGear: 12, // Neutral middle gear
-        stepPct: 0.75
       },
 
       // BLE Hardware State
@@ -1389,7 +1385,7 @@
         }
       });
 
-      if (stepNum === 3) drawPage2PreviewCanvas('sec-preview-canvas');
+      if (stepNum === 3) setTimeout(() => drawSectionPreview(true), 60);
       if (stepNum === 4 && map) setTimeout(() => map.invalidateSize(), 60);
       if (stepNum === 2) {
         document.getElementById('p2-range-label').textContent =
@@ -1492,9 +1488,7 @@
 
     function onVirtualGearConfigChanged() {
       const total = parseInt(document.getElementById('vg-total-gears').value, 10) || 24;
-      const step = parseFloat(document.getElementById('vg-step-pct').value) || 0.75;
       appState.virtualGear.totalGears = total;
-      appState.virtualGear.stepPct = Math.max(0.1, Math.min(5.0, step));
       appState.virtualGear.currentGear = Math.max(1, Math.min(total, Math.ceil(total / 2)));
       saveVirtualGears();
       updateVirtualGearUI();
@@ -1543,7 +1537,6 @@
         if (parsed.virtualGear) Object.assign(appState.virtualGear, parsed.virtualGear);
         if (Array.isArray(parsed.zrActions)) appState.zrActions = parsed.zrActions;
         document.getElementById('vg-total-gears').value = String(appState.virtualGear.totalGears);
-        document.getElementById('vg-step-pct').value = appState.virtualGear.stepPct;
       } catch (_) {}
       updateVirtualGearUI();
     }
@@ -1858,6 +1851,19 @@
         const server = await device.gatt.connect();
         const ftmsService = await server.getPrimaryService(FTMS_SERVICE_UUID);
 
+        // A treadmill exposes Treadmill Data (0x2ACD); an indoor bike or trainer exposes Indoor Bike Data (0x2AD2)
+        const dataUuids = (await ftmsService.getCharacteristics()).map(c => parseInt(c.uuid.slice(4, 8), 16));
+        const hasBikeData = dataUuids.includes(0x2AD2);
+        const hasTreadmillData = dataUuids.includes(0x2ACD);
+        const wantBike = appState.mode === 'bike';
+        if ((wantBike && !hasBikeData) || (!wantBike && !hasTreadmillData)) {
+          try { device.gatt.disconnect(); } catch (_) {}
+          const msg = wantBike
+            ? 'This is a treadmill, not a trainer. Switch to Treadmill mode to use it.'
+            : 'This is a trainer or bike, not a treadmill. Switch to Indoor Bike mode to use it.';
+          throw Object.assign(new Error(msg), { name: 'WrongDeviceType' });
+        }
+
         // Read Supported Inclination Range (0x2AD5) if exposed
         try {
           const incRangeChar = await ftmsService.getCharacteristic(SUPPORTED_INCLINATION_RANGE_UUID);
@@ -2042,6 +2048,45 @@
 
     let cscPrev = null;
 
+    // ============================================================================
+    // 4c. SECTION PAGE MAP & PREVIEW
+    // ============================================================================
+    let secMap = null;
+    let secRouteLayer = null;
+    let secSelLayer = null;
+
+    function ensureSectionMap() {
+      if (secMap || !window.L) return;
+      secMap = L.map('sec-map', { zoomControl: true, attributionControl: true });
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 19
+      }).addTo(secMap);
+    }
+
+    // Draws the whole course in grey and the chosen section in green. Only fits the view when asked,
+    // so moving the sliders does not change the zoom.
+    function renderSectionMap(fit = false) {
+      if (!window.L) return;
+      const pts = appState.rawWaypoints;
+      if (!pts || pts.length < 2) return;
+      ensureSectionMap();
+      if (secRouteLayer) secRouteLayer.remove();
+      if (secSelLayer) secSelLayer.remove();
+      secRouteLayer = L.polyline(pts.map(p => [p.lat, p.lon]), { color: '#94a3b8', weight: 4, opacity: 0.85 }).addTo(secMap);
+      secSelLayer = null;
+      if (appState.section) {
+        const sel = sliceToSection(pts);
+        secSelLayer = L.polyline(sel.map(p => [p.lat, p.lon]), { color: '#22c55e', weight: 7, opacity: 0.95 }).addTo(secMap);
+      }
+      secMap.invalidateSize();
+      if (fit) secMap.fitBounds(secRouteLayer.getBounds(), { padding: [24, 24] });
+    }
+
+    function drawSectionPreview(fit = false) {
+      drawPage2PreviewCanvas('sec-preview-canvas', 'sec-preview-wrapper');
+      renderSectionMap(fit);
+    }
+
     function openModeSelect() {
       if (activityLocked()) {
         showToast('Finish the activity before changing mode.', 'warn');
@@ -2132,10 +2177,24 @@
       document.getElementById('rider-total-kg').textContent = (p.riderKg + p.bikeKg).toFixed(1);
     }
 
+    // Typing the name must not rewrite the box, so an empty name can be cleared and retyped
+    function onRiderNameTyped() {
+      ensureProfiles();
+      activeProfile().name = document.getElementById('rider-name').value;
+      saveProfileStore();
+    }
+
+    function onRiderNameDone() {
+      ensureProfiles();
+      const p = activeProfile();
+      if (!p.name.trim()) p.name = 'Rider';
+      saveProfileStore();
+      renderRiderCard();
+    }
+
     function onRiderFieldsChanged() {
       ensureProfiles();
       const p = activeProfile();
-      p.name = document.getElementById('rider-name').value.trim() || 'Rider';
       p.riderKg = numberOr('rider-kg', p.riderKg, 30, 200);
       p.bikeKg = numberOr('bike-kg', p.bikeKg, 3, 30);
       p.cda = numberOr('rider-cda', p.cda, 0.15, 0.6);
@@ -2264,6 +2323,17 @@
         showToast('Finish the activity before changing mode.', 'warn');
         return;
       }
+      if (mode !== appState.mode && appState.mode !== null) {
+        const from = appState.mode === 'bike' ? 'indoor bike' : 'treadmill';
+        const to = mode === 'bike' ? 'indoor bike' : 'treadmill';
+        if (!confirm(`Switch from ${from} to ${to}? Your connected ${from} will be disconnected.`)) {
+          document.getElementById('mode-overlay').classList.add('hidden');
+          return;
+        }
+        if (appState.bleDevice && appState.bleDevice.gatt && appState.bleDevice.gatt.connected) {
+          appState.bleDevice.gatt.disconnect();
+        }
+      }
       appState.mode = mode;
       const isBike = mode === 'bike';
       applyActivityWords();
@@ -2307,10 +2377,10 @@
         document.getElementById('cal-min-label').textContent = 'Min Sim Grade (%)';
         document.getElementById('cal-max-label').textContent = 'Max Sim Grade (%)';
         document.getElementById('cal-min-hint').textContent = 'Downhill grade floor (e.g. -10.0%)';
-        document.getElementById('cal-max-hint').textContent = 'KICKR CORE max simulated grade: +16% to +20%';
+        document.getElementById('cal-max-hint').textContent = 'KICKR CORE simulated grade: -10% to +16%';
         document.getElementById('cal-test-title').textContent = 'Live Trainer Resistance Test Bench';
         document.getElementById('cal-min-incline').value = '-10.0';
-        document.getElementById('cal-max-incline').value = '20.0';
+        document.getElementById('cal-max-incline').value = '16.0';
         document.getElementById('hud-sim-label').textContent = 'SIM POWER';
         document.getElementById('hud-sim-slider').min = '50';
         document.getElementById('hud-sim-slider').max = '450';
@@ -3200,6 +3270,7 @@
       appState.distanceMeters = 0;
       recomputeRoutePhysics();
       drawPage2PreviewCanvas();
+      drawSectionPreview(false);
       refreshSectionOnMap();
     }
 
@@ -3254,6 +3325,7 @@
       appState.distanceMeters = 0;
       recomputeRoutePhysics();
       drawPage2PreviewCanvas();
+      drawSectionPreview(false);
       refreshSectionOnMap();
     }
 
@@ -3421,9 +3493,9 @@
       updateSectionControls();
     }
 
-    function drawPage2PreviewCanvas() {
-      const canvas = document.getElementById('p2-preview-canvas');
-      const wrap = document.getElementById('p2-preview-wrapper');
+    function drawPage2PreviewCanvas(canvasId = 'p2-preview-canvas', wrapId = 'p2-preview-wrapper') {
+      const canvas = document.getElementById(canvasId);
+      const wrap = document.getElementById(wrapId);
       if (!canvas || !wrap) return;
 
       const dpr = window.devicePixelRatio || 1;
