@@ -1769,7 +1769,13 @@
       try {
         appendHexLog('SYS', 'Scanning for Bluetooth FTMS Machine (0x1826)...');
         const device = await navigator.bluetooth.requestDevice({
-          filters: [{ services: [FTMS_SERVICE_UUID] }],
+          // Match on the FTMS service OR the trainer's name, so trainers that
+          // don't advertise 0x1826 (e.g. KICKR CORE on some firmware) still show up
+          filters: [
+            { services: [FTMS_SERVICE_UUID] },
+            { namePrefix: 'KICKR' },
+            { namePrefix: 'Wahoo' }
+          ],
           optionalServices: [FTMS_SERVICE_UUID]
         });
 
@@ -1843,8 +1849,9 @@
         showToast(`Connected to ${device.name || 'FTMS Machine'}!`, 'success');
       } catch (err) {
         if (err.name !== 'NotFoundError') {
-          showToast(`BLE Error: ${err.message}`, 'error');
-          appendHexLog('SYS', `Error: ${err.message}`);
+          const detail = `${err.name || 'Error'}: ${err.message || '(no message from Bluetooth)'}`;
+          showToast(`BLE Error: ${detail}`, 'error');
+          appendHexLog('SYS', detail);
         }
       }
     }
