@@ -116,7 +116,7 @@
     }
   </style>
 </head>
-<body class="flex flex-col h-screen overflow-hidden select-none sm:select-auto">
+<body class="flex flex-col overflow-hidden select-none sm:select-auto" style="height: 100vh; height: 100dvh;">
 
   <!-- Mode picker: shown on start-up, reopened from the top bar -->
   <div id="mode-overlay" class="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-6">
@@ -210,7 +210,7 @@
   <!-- ========================================================================
        PAGE 1: CONNECT & CALIBRATE (TREADMILL / SMART TRAINER + ZWIFT RIDE)
        ======================================================================== -->
-  <main id="step-1" class="step-page flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+  <main id="step-1" class="step-page flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8" style="padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 7rem);">
     <div class="max-w-6xl mx-auto flex flex-col gap-6 pb-12">
 
       <!-- Web Bluetooth Browser Warning (Shown only if unavailable) -->
@@ -628,7 +628,7 @@
   <!-- ========================================================================
        PAGE 2: LOAD GPX & GRADE SIMULATION PHYSICS
        ======================================================================== -->
-  <main id="step-2" class="step-page hidden flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+  <main id="step-2" class="step-page hidden flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8" style="padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 7rem);">
     <div class="max-w-6xl mx-auto flex flex-col gap-6 pb-12">
 
       <!-- Page Header -->
@@ -862,7 +862,7 @@
        PAGE 3: MAXIMIZED IPAD MAP & LIVE RUNNING / RIDING COCKPIT
        ======================================================================== -->
   <!-- STEP 3: CHOOSE SECTION (between course loading and the live cockpit) -->
-  <main id="step-3" class="step-page hidden flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+  <main id="step-3" class="step-page hidden flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8" style="padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 7rem);">
     <div class="max-w-3xl mx-auto flex flex-col gap-5">
       <div>
         <div class="text-xs font-mono uppercase tracking-wider text-orange-400 font-bold">Step 3 of 4 · Choose section</div>
