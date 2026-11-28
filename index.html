@@ -1176,6 +1176,361 @@
   </div>
 
   <script>
+/*
+ * VirtualGears: bike-only virtual gearing, resistance and speed model.
+ *
+ * Pure functions plus one controller class. No DOM or BLE access, so it runs in the
+ * browser (window.VirtualGears) and under Node for tests (module.exports).
+ *
+ * Model summary
+ *  - Gears: N gears spread geometrically between minRatio and maxRatio (default 24, 0.75..5.49).
+ *  - Speed (true route grade): rider power sets the speed on the road, limited by three things:
+ *      power balance, the torque the rider can make in this gear, and the fastest cadence
+ *      (spin-out). Gravity acts on the speed through the road force.
+ *  - Trainer: the trainer gets terrainGrade * trainerDifficulty, with rolling resistance and
+ *    air resistance, all scaled by the gear factor (ratio / neutral ratio). Higher gears push harder.
+ *  - Commands: rate-limited and cooled down, so BLE is not flooded.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.VirtualGears = api;
+})(typeof window !== 'undefined' ? window : globalThis, function () {
+  'use strict';
+
+  const G = 9.81;
+  const RHO = 1.225;
+  const BISECT_MAX_MPS = 30;
+
+  const DEFAULTS = Object.freeze({
+    totalGears: 24,
+    minRatio: 0.75,
+    maxRatio: 5.49,
+    trainerDifficulty: 0.5,
+    maxCadenceRpm: 120,       // fastest sustainable pedalling
+    maxTorqueNm: 60,          // assumed sustained crank torque limit
+    drivetrainEff: 0.97,
+    calSpeedMs: 8.0,          // Strava calibration: flat at 8.0 m/s ...
+    calCadenceRpm: 78,        // ... held about 78 rpm in the neutral gear
+    gradeStepPct: 0.1,
+    crrMax: 0.0255,           // FTMS uint8 at 0.0001 resolution
+    cwMax: 2.55,              // FTMS uint8 at 0.01 kg/m
+    cdaToCw: 1.6,             // 0.32 m2 CdA maps to the 0.51 kg/m default
+    maxGradeRatePctPerSec: 2.0,
+    cooldownMs: 500,
+    minChangePct: 0.05
+  });
+
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const finiteOr = (x, d) => (Number.isFinite(x) ? x : d);
+
+  function neutralGear(n = DEFAULTS.totalGears) {
+    return Math.ceil(n / 2);
+  }
+
+  function gearRatio(idx, n = DEFAULTS.totalGears, minR = DEFAULTS.minRatio, maxR = DEFAULTS.maxRatio) {
+    const N = Math.max(2, Math.round(n));
+    const i = clamp(Math.round(idx), 1, N);
+    return minR * Math.pow(maxR / minR, (i - 1) / (N - 1));
+  }
+
+  // Load multiplier against the neutral gear. 1 in the neutral gear, below 1 in easier gears.
+  function gearFactor(idx, n = DEFAULTS.totalGears) {
+    return gearRatio(idx, n) / gearRatio(neutralGear(n), n);
+  }
+
+  // Road force in newtons at speed v and true grade. Used for speed and torque.
+  function roadForceN(v, gradePct, massKg, crr, cda) {
+    const th = Math.atan(gradePct / 100);
+    return massKg * G * (Math.sin(th) + crr * Math.cos(th)) + 0.5 * RHO * cda * v * v;
+  }
+
+  // Finds the speed where f(v) crosses zero, searched over 0..BISECT_MAX_MPS.
+  function bisect(f) {
+    let lo = 0, hi = BISECT_MAX_MPS;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (f(mid) > 0) hi = mid; else lo = mid;
+    }
+    return (lo + hi) / 2;
+  }
+
+  /**
+   * Speed on the road for a given rider power, gear and true grade.
+   * input: { powerW, massKg, gradePct, crr, cda, ratio, neutralRatio, draftFactor?, cal?,
+   *          maxCadenceRpm?, maxTorqueNm?, drivetrainEff? }
+   * returns: { speedMs, cadenceRpm, torqueNm, powerUsedW, limitedBy }
+   */
+  function solveSpeed(input) {
+    const cal = input.cal || { speedMs: DEFAULTS.calSpeedMs, cadenceRpm: DEFAULTS.calCadenceRpm };
+    const maxCad = input.maxCadenceRpm ?? DEFAULTS.maxCadenceRpm;
+    const maxTorque = input.maxTorqueNm ?? DEFAULTS.maxTorqueNm;
+    const eff = input.drivetrainEff ?? DEFAULTS.drivetrainEff;
+    const draft = clamp(finiteOr(input.draftFactor, 1), 0.5, 1);
+    const ratio = Math.max(1e-6, input.ratio);
+    const neutral = Math.max(1e-6, input.neutralRatio);
+    const powerW = Math.max(0, finiteOr(input.powerW, 0));
+    const cdaEff = input.cda * draft;
+
+    // metres of travel per rpm of crank cadence in this gear
+    const kr = (cal.speedMs / (cal.cadenceRpm * neutral)) * ratio;
+    const F = v => roadForceN(v, input.gradePct, input.massKg, input.crr, cdaEff);
+
+    const vPower = bisect(v => v * F(v) - powerW * eff);
+    const vTorque = bisect(v => F(v) - (maxTorque * 2 * Math.PI) / (60 * kr));
+    const vCadence = maxCad * kr;
+    const v = Math.min(vPower, vTorque, vCadence);
+    const limitedBy = v === vCadence ? 'cadence' : v === vTorque ? 'torque' : 'power';
+
+    const force = F(v);
+    return {
+      speedMs: v,
+      cadenceRpm: Math.min(maxCad, Math.round(v / kr)),
+      torqueNm: (force * 60 * kr) / (2 * Math.PI),
+      powerUsedW: (force * v) / eff,
+      limitedBy
+    };
+  }
+
+  // Maps CdA (m2) to the FTMS wind resistance coefficient (kg/m).
+  function cdaToCw(cda, cdaToCwFactor = DEFAULTS.cdaToCw) {
+    return cda * cdaToCwFactor;
+  }
+
+  /**
+   * Trainer simulation values for the current gear.
+   * Trainer grade = terrainGrade * trainerDifficulty. Grade, Crr and CdA-derived Cw all scale by the gear factor.
+   * input: { terrainGradePct, difficulty, gearFactor, crr, cda, limits?: {min, max} }
+   * returns: { gradePct, crr, cw }
+   */
+  function trainerTarget(input) {
+    const difficulty = clamp(finiteOr(input.difficulty, DEFAULTS.trainerDifficulty), 0, 1);
+    const gf = Math.max(0, finiteOr(input.gearFactor, 1));
+    let grade = finiteOr(input.terrainGradePct, 0) * difficulty * gf;
+    if (input.limits) grade = clamp(grade, input.limits.min, input.limits.max);
+    return {
+      gradePct: grade,
+      crr: clamp(input.crr * gf, 0, DEFAULTS.crrMax),
+      cw: clamp(cdaToCw(input.cda) * gf, 0, DEFAULTS.cwMax)
+    };
+  }
+
+  // Snaps a value to the trainer's grade step (0.1% by default).
+  function snapGrade(x, step = DEFAULTS.gradeStepPct) {
+    return Number((Math.round(x / step) * step).toFixed(6));
+  }
+
+  /**
+   * Command gate for the trainer grade. The value moves towards the target at most
+   * maxGradeRatePctPerSec, and a command is due only after the cooldown and a minimum change.
+   * step(target, nowMs, force) returns { value, send }.
+   */
+  function createGate(opts = {}) {
+    const maxRate = opts.maxGradeRatePctPerSec ?? DEFAULTS.maxGradeRatePctPerSec;
+    const cooldown = opts.cooldownMs ?? DEFAULTS.cooldownMs;
+    const minChange = opts.minChangePct ?? DEFAULTS.minChangePct;
+    let value = null;       // rate-limited value
+    let sentValue = null;   // last value the trainer was told
+    let lastT = null;
+    let lastSentT = -Infinity;
+
+    return {
+      step(target, nowMs, force = false) {
+        if (value === null) {
+          value = snapGrade(target);
+          sentValue = value;
+          lastT = nowMs;
+          lastSentT = nowMs;
+          return { value, send: true };
+        }
+        const dt = Math.max(0, (nowMs - lastT) / 1000);
+        lastT = nowMs;
+        const maxDelta = maxRate * dt;
+        const moved = value + clamp(target - value, -maxDelta, maxDelta);
+        value = snapGrade(moved);
+        const changed = Math.abs(value - sentValue) >= minChange;
+        const cooled = nowMs - lastSentT >= cooldown;
+        const send = changed && (force || cooled);
+        if (send) {
+          sentValue = value;
+          lastSentT = nowMs;
+        }
+        return { value, send };
+      },
+      reset() { value = null; sentValue = null; lastT = null; lastSentT = -Infinity; }
+    };
+  }
+
+  const KMH_PER_MS = 3.6;
+  const MPH_PER_MS = 2.236936;
+
+  /**
+   * Controller: holds the state, runs the model, and returns telemetry for the UI and the logs.
+   */
+  class VirtualGearController {
+    constructor(opts = {}) {
+      this.totalGears = Math.max(2, Math.round(finiteOr(opts.totalGears, DEFAULTS.totalGears)));
+      this.currentGear = clamp(Math.round(finiteOr(opts.currentGear, neutralGear(this.totalGears))), 1, this.totalGears);
+      this.minRatio = finiteOr(opts.minRatio, DEFAULTS.minRatio);
+      this.maxRatio = finiteOr(opts.maxRatio, DEFAULTS.maxRatio);
+      this.trainerDifficulty = clamp(finiteOr(opts.trainerDifficulty, DEFAULTS.trainerDifficulty), 0, 1);
+      this.terrainGradePct = 0;
+      this.powerW = 0;
+      this.draftFactor = 1;
+      this.rider = { massKg: 97, crr: 0.005, cda: 0.32 };
+      this.cal = { speedMs: DEFAULTS.calSpeedMs, cadenceRpm: DEFAULTS.calCadenceRpm };
+      this.limits = { min: -10, max: 16 };
+      this.gate = createGate(opts.gate);
+      this.lastTelemetry = null;
+    }
+
+    shift(delta) { this.setGear(this.currentGear + Math.round(delta)); }
+    setGear(idx) { this.currentGear = clamp(Math.round(finiteOr(idx, this.currentGear)), 1, this.totalGears); }
+    setTotalGears(n) {
+      this.totalGears = Math.max(2, Math.round(finiteOr(n, this.totalGears)));
+      this.setGear(this.currentGear);
+    }
+    setTrainerDifficulty(d) { this.trainerDifficulty = clamp(finiteOr(d, DEFAULTS.trainerDifficulty), 0, 1); }
+    setTerrainGradePct(g) { this.terrainGradePct = finiteOr(g, 0); }
+    setPowerW(p) { this.powerW = Math.max(0, finiteOr(p, 0)); }
+    setDraftFactor(f) { this.draftFactor = clamp(finiteOr(f, 1), 0.5, 1); }
+    setRider(r) {
+      this.rider = {
+        massKg: finiteOr(r.massKg, this.rider.massKg),
+        crr: finiteOr(r.crr, this.rider.crr),
+        cda: finiteOr(r.cda, this.rider.cda)
+      };
+    }
+    setLimits(min, max) { this.limits = { min, max }; }
+
+    ratio() { return gearRatio(this.currentGear, this.totalGears, this.minRatio, this.maxRatio); }
+    neutralRatio() { return gearRatio(neutralGear(this.totalGears), this.totalGears, this.minRatio, this.maxRatio); }
+    factor() { return this.ratio() / this.neutralRatio(); }
+
+    /**
+     * Runs the model for the current state. Call once per tick.
+     * Returns telemetry, including the trainer command that is due (if any).
+     */
+    update(nowMs) {
+      const ratio = this.ratio();
+      const neutralRatio = this.neutralRatio();
+      const factor = ratio / neutralRatio;
+
+      const speed = solveSpeed({
+        powerW: this.powerW,
+        massKg: this.rider.massKg,
+        gradePct: this.terrainGradePct,
+        crr: this.rider.crr,
+        cda: this.rider.cda,
+        ratio,
+        neutralRatio,
+        draftFactor: this.draftFactor,
+        cal: this.cal
+      });
+
+      const target = trainerTarget({
+        terrainGradePct: this.terrainGradePct,
+        difficulty: this.trainerDifficulty,
+        gearFactor: factor,
+        crr: this.rider.crr,
+        cda: this.rider.cda,
+        limits: this.limits
+      });
+
+      const gated = this.gate.step(target.gradePct, nowMs);
+      const telemetry = {
+        currentGear: this.currentGear,
+        totalGears: this.totalGears,
+        gearRatio: ratio,
+        gearFactor: factor,
+        terrainGradePct: this.terrainGradePct,
+        trainerDifficulty: this.trainerDifficulty,
+        effectiveGradePct: target.gradePct,
+        targetResistance: gated.value,
+        commandDue: gated.send,
+        crrEff: target.crr,
+        cwEff: target.cw,
+        calculatedSpeedMps: speed.speedMs,
+        calculatedSpeedKmh: speed.speedMs * KMH_PER_MS,
+        calculatedSpeedMph: speed.speedMs * MPH_PER_MS,
+        cadenceRpm: speed.cadenceRpm,
+        torqueNm: speed.torqueNm,
+        powerUsedW: speed.powerUsedW,
+        limitedBy: speed.limitedBy,
+        debug: { neutralRatio, powerW: this.powerW, draftFactor: this.draftFactor, rider: { ...this.rider } }
+      };
+      this.lastTelemetry = telemetry;
+      return telemetry;
+    }
+  }
+
+  // Self-test: run VirtualGears.selfTest() in the browser console. Returns { passed, failed, results }.
+  function selfTest() {
+    const results = [];
+    const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail: detail || '' });
+    const neutral = gearRatio(neutralGear(24));
+    const rider = { massKg: 97, crr: 0.0045, cda: 0.32 };
+    const speedAt = (powerW, gradePct, gear, extra) => solveSpeed(Object.assign({
+      powerW, gradePct, massKg: rider.massKg, crr: rider.crr, cda: rider.cda,
+      ratio: gearRatio(gear), neutralRatio: neutral }, extra || {}));
+
+    check('gear 1 is 0.75 and gear 24 is 5.49', Math.abs(gearRatio(1) - 0.75) < 1e-9 && Math.abs(gearRatio(24) - 5.49) < 1e-9);
+    check('neutral gear is 12', neutralGear(24) === 12);
+    check('gear factor is 1 in neutral', Math.abs(gearFactor(12) - 1) < 1e-9);
+
+    const flat = speedAt(130, 0, 12);
+    check('flat 130 W neutral is 26 to 30 km/h', flat.speedMs * 3.6 > 26 && flat.speedMs * 3.6 < 30, (flat.speedMs * 3.6).toFixed(1) + ' km/h');
+    check('flat 130 W neutral cadence is 70 to 85 rpm', flat.cadenceRpm > 70 && flat.cadenceRpm < 85, flat.cadenceRpm + ' rpm');
+    check('steeper climb is slower at the same power', speedAt(190, 8, 12).speedMs < speedAt(190, 4, 12).speedMs);
+    check('gravity helps on a descent', speedAt(0, -5, 12).speedMs > speedAt(0, 0, 12).speedMs);
+    check('easy gear spins out on the flat at 100 W', speedAt(100, 0, 2).limitedBy === 'cadence');
+    check('hard gear never spins out on flat or descent', [-5, 0].every(g => [100, 200, 300].every(p => speedAt(p, g, 24).limitedBy !== 'cadence')));
+    check('middle gear spins out on a 5% descent at 100 W', speedAt(100, -5, 12).limitedBy === 'cadence');
+    check('middle gear cannot spin out uphill at 8%', speedAt(300, 8, 12).limitedBy !== 'cadence');
+    check('draft reduces drag and raises speed', speedAt(200, 0, 12, { draftFactor: 0.7 }).speedMs > speedAt(200, 0, 12).speedMs);
+
+    check('trainer difficulty 0 removes grade', trainerTarget({ terrainGradePct: 8, difficulty: 0, gearFactor: 1, crr: 0.005, cda: 0.32 }).gradePct === 0);
+    check('trainer difficulty 0.5 gives half the grade in neutral', trainerTarget({ terrainGradePct: 8, difficulty: 0.5, gearFactor: 1, crr: 0.005, cda: 0.32 }).gradePct === 4);
+    const tLo = trainerTarget({ terrainGradePct: 4, difficulty: 0.5, gearFactor: 0.5, crr: 0.005, cda: 0.32 });
+    const tHi = trainerTarget({ terrainGradePct: 4, difficulty: 0.5, gearFactor: 2, crr: 0.005, cda: 0.32 });
+    check('higher gears raise trainer grade, Crr and Cw', tHi.gradePct > tLo.gradePct && tHi.crr > tLo.crr && tHi.cw > tLo.cw);
+    const tClamp = trainerTarget({ terrainGradePct: 40, difficulty: 1, gearFactor: 3, crr: 0.02, cda: 1, limits: { min: -10, max: 16 } });
+    check('trainer grade clamps to hardware limits', tClamp.gradePct === 16 && tClamp.crr <= DEFAULTS.crrMax && tClamp.cw <= DEFAULTS.cwMax);
+
+    const g1 = createGate({ maxGradeRatePctPerSec: 2, cooldownMs: 0 });
+    g1.step(0, 0);
+    check('gate rate-limits changes to 2% per second', Math.abs(g1.step(10, 1000).value - 2) < 0.11);
+    const g2 = createGate({ maxGradeRatePctPerSec: 100, cooldownMs: 500 });
+    g2.step(0, 0);
+    check('gate respects the cooldown', g2.step(5, 100).send === false && g2.step(5, 700).send === true);
+    check('gate snaps to 0.1%', snapGrade(3.26) === 3.3);
+
+    const passed = results.filter(r => r.ok).length;
+    const failed = results.length - passed;
+    console.table(results);
+    console.log(`VirtualGears self-test: ${passed} passed, ${failed} failed`);
+    return { passed, failed, results };
+  }
+
+  return {
+    DEFAULTS,
+    clamp,
+    neutralGear,
+    selfTest,
+    gearRatio,
+    gearFactor,
+    roadForceN,
+    solveSpeed,
+    cdaToCw,
+    trainerTarget,
+    snapGrade,
+    createGate,
+    VirtualGearController
+  };
+});
+
+  </script>
+  <script>
     /**
      * ============================================================================
      * STRATA FTMS PRO — TREADMILL, INDOOR BIKE & ZWIFT RIDE VIRTUAL GEARS
@@ -1254,6 +1609,9 @@
         totalGears: 24,
         currentGear: 12, // Neutral middle gear
       },
+      trainerDifficulty: 0.5, // 0..1: how much of the route grade reaches the trainer (bike only)
+      draftFactor: 1,         // 1 = no draft; lower values reduce drag (bike only)
+      trainerGate: null,      // rate limiter for trainer grade commands
 
       // BLE Hardware State
       bleConnected: false,
@@ -1446,10 +1804,9 @@
     // ============================================================================
     // 2. ZWIFT RIDE HANDLEBAR BLE & VIRTUAL GEARING ENGINE
     // ============================================================================
-    // Virtual gears: 24 gears spread geometrically across a 1.8–3.7 chainring-to-cog range
+    // Virtual gears: 24 gears spread geometrically from 0.75 to 5.49, the ratio range Zwift publishes
     function getGearRatio(gearIdx) {
-      const n = Math.max(2, appState.virtualGear.totalGears);
-      return 1.8 * Math.pow(3.7 / 1.8, (gearIdx - 1) / (n - 1));
+      return VirtualGears.gearRatio(gearIdx, appState.virtualGear.totalGears);
     }
 
     // Resistance multiplier against the neutral gear. Higher gears push harder on the trainer.
@@ -2245,38 +2602,32 @@
      * Steady-state speed (m/s) at which the power reaching the wheel balances road load:
      * P = v * (m g (sin θ + Crr cos θ) + ½ ρ CdA v²). Solved by bisection.
      */
-    function solveBikeSpeedMs(wheelPowerW, gradePct) {
-      if (wheelPowerW <= 0) return 0;
-      const r = appState.rider;
-      const m = totalMassKg();
-      const theta = Math.atan(gradePct / 100);
-      const gravityAndRolling = m * 9.81 * (Math.sin(theta) + r.crr * Math.cos(theta));
-      const f = v => v * (gravityAndRolling + 0.5 * 1.225 * r.cda * v * v) - wheelPowerW;
-      let lo = 0, hi = 30;
-      for (let i = 0; i < 40; i++) {
-        const mid = (lo + hi) / 2;
-        if (f(mid) > 0) hi = mid; else lo = mid;
-      }
-      return (lo + hi) / 2;
-    }
-
     /**
-     * Bike mode: speed comes from rider power (W/kg), total mass, route grade and drag.
-     * Cadence follows the gear unless a real cadence reading is arriving.
+     * Bike mode: rider power and route grade set the speed on the road. Gears set the cadence,
+     * and the spin-out and torque limits are applied by the VirtualGears module (bike only).
      * Returns the speed in m/s.
      */
     function updateBikePhysics() {
       if (appState.mode !== 'bike') return 0;
       ensureProfiles();
       const P = Math.max(0, appState.powerW || 0);
-      const v = solveBikeSpeedMs(P * 0.97, appState.baseRouteGradePct || 0); // 0.97: drivetrain losses
+      const vg = appState.virtualGear;
+      const s = VirtualGears.solveSpeed({
+        powerW: P,
+        massKg: totalMassKg(),
+        gradePct: appState.baseRouteGradePct || 0,
+        crr: appState.rider.crr,
+        cda: appState.rider.cda,
+        ratio: getGearRatio(vg.currentGear),
+        neutralRatio: getGearRatio(Math.ceil(vg.totalGears / 2)),
+        draftFactor: appState.draftFactor
+      });
+      const v = s.speedMs;
       appState.rawSpeedKmh = v * 3.6;
       appState.speedKmh = v * 3.6;
       appState.wkg = P / appState.rider.riderKg;
-      if (!appState.cadenceMeasured) {
-        const ratio = getGearRatio(appState.virtualGear.currentGear);
-        appState.cadenceRpm = Math.round(v * 60 / (2.1 * ratio)); // 2.1 m wheel circumference
-      }
+      appState.limitedBy = s.limitedBy;
+      if (!appState.cadenceMeasured) appState.cadenceRpm = s.cadenceRpm;
       return v;
     }
 
@@ -2443,13 +2794,13 @@
       return out;
     }
 
-    function bikeSimulationBytes(gradePct) {
+    function bikeSimulationBytes(gradePct, crr, cw) {
       const dv = new DataView(new ArrayBuffer(7));
       dv.setUint8(0, OP_SET_INDOOR_BIKE_SIMULATION);
       dv.setInt16(1, 0, true);
       dv.setInt16(3, Math.round(gradePct * 100), true);
-      dv.setUint8(5, Math.round(0.004 * 10000));
-      dv.setUint8(6, Math.round(0.51 * 100));
+      dv.setUint8(5, Math.min(255, Math.round((crr || 0.004) * 10000)));
+      dv.setUint8(6, Math.min(255, Math.round((cw ?? 0.51) * 100)));
       return new Uint8Array(dv.buffer);
     }
 
@@ -2811,9 +3162,24 @@
       const cal = appState.calibration;
       appState.baseRouteGradePct = desiredGradePct;
 
-      // Virtual gears scale the trainer's resistance (bike mode only; factor is 1 on a treadmill)
-      const gearFactor = getGearFactor();
-      let effectiveGrade = gearAdjustedGradePct(desiredGradePct, gearFactor);
+      // Bike only. Trainer grade = route grade x trainer difficulty x gear factor; Crr and Cw scale by gear too.
+      let effectiveGrade = desiredGradePct;
+      let trainerCrr = appState.rider ? appState.rider.crr : 0.005;
+      let trainerCw = 0.51;
+      if (appState.mode === 'bike') {
+        const tt = VirtualGears.trainerTarget({
+          terrainGradePct: desiredGradePct,
+          difficulty: appState.trainerDifficulty,
+          gearFactor: getGearFactor(),
+          crr: appState.rider.crr,
+          cda: appState.rider.cda
+        });
+        effectiveGrade = tt.gradePct;
+        trainerCrr = tt.crr;
+        trainerCw = tt.cw;
+        if (!appState.trainerGate) appState.trainerGate = VirtualGears.createGate();
+        effectiveGrade = appState.trainerGate.step(effectiveGrade, Date.now(), forceImmediate).value;
+      }
 
       let effectiveMin = cal.supportsDecline ? cal.minIncline : 0.0;
       if (!cal.supportsDecline && effectiveGrade < 0) {
@@ -2843,8 +3209,8 @@
 
       if (appState.mode === 'bike') {
         await sendFTMSCommand(
-          bikeSimulationBytes(cleanTarget),
-          `Set Bike Grade (0x11): ${cleanTarget.toFixed(1)}% (Route ${desiredGradePct.toFixed(1)}% × Gear ${gearFactor.toFixed(2)})`
+          bikeSimulationBytes(cleanTarget, trainerCrr, trainerCw),
+          `Set Bike Grade (0x11): ${cleanTarget.toFixed(1)}% (Route ${desiredGradePct.toFixed(1)}%, Crr ${trainerCrr.toFixed(4)}, Cw ${trainerCw.toFixed(2)})`
         );
         if (appState.simActive) {
           appState.actualInclinePct = cleanTarget;
