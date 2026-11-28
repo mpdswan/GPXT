@@ -1539,12 +1539,13 @@
 
     // Default Zwift Ride Button Bitmask Map (Active-Low 32-bit mask inside 0x23 protobuf)
     const DEFAULT_ZR_ACTIONS = [
-      { id: 'gear_up',       label: 'Shift Gear Up (+1)',      bits: [12, 13, 14, 15], hint: 'Right Shift Paddles / Hoods' },
-      { id: 'gear_down',     label: 'Shift Gear Down (-1)',    bits: [8, 9, 10, 11],   hint: 'Left Shift Paddles / Hoods' },
-      { id: 'toggle_start',  label: 'Start / Pause Ride',      bits: [16, 4],          hint: 'Z / Action Button' },
-      { id: 'realism_up',    label: 'Grade Realism +5%',       bits: [1],              hint: 'D-Pad Up' },
-      { id: 'realism_down',  label: 'Grade Realism -5%',       bits: [3],              hint: 'D-Pad Down' },
-      { id: 'gear_neutral',  label: 'Reset Gear to Neutral',   bits: [17, 5],          hint: 'Secondary Action' }
+      // Bits are the Zwift Ride keypad mask bits, from the mapping log (active-low: 0 = pressed)
+      { id: 'gear_up',       label: 'Shift Gear Up (+1)',      bits: [12], hint: 'Right shifter RS1' },
+      { id: 'gear_down',     label: 'Shift Gear Down (-1)',    bits: [13], hint: 'Right shifter RS2' },
+      { id: 'toggle_start',  label: 'Start / Pause Ride',      bits: [7, 4], hint: 'Z / A button' },
+      { id: 'realism_up',    label: 'Grade Realism +5%',       bits: [1],  hint: 'D-Pad Up' },
+      { id: 'realism_down',  label: 'Grade Realism -5%',       bits: [3],  hint: 'D-Pad Down' },
+      { id: 'gear_neutral',  label: 'Reset Gear to Neutral',   bits: [5],  hint: 'B button' }
     ];
 
     // Master Application State
@@ -1845,7 +1846,8 @@
       try {
         localStorage.setItem('strata_ftms_vgears_v1', JSON.stringify({
           virtualGear: appState.virtualGear,
-          zrActions: appState.zrActions
+          zrActions: appState.zrActions,
+          zrMapVersion: 2
         }));
       } catch (_) {}
     }
@@ -1859,7 +1861,8 @@
         }
         const parsed = JSON.parse(raw);
         if (parsed.virtualGear) Object.assign(appState.virtualGear, parsed.virtualGear);
-        if (Array.isArray(parsed.zrActions)) appState.zrActions = parsed.zrActions;
+        // Only trust saved bindings made with the current map. Older saves get the new defaults.
+        if (Array.isArray(parsed.zrActions) && parsed.zrMapVersion === 2) appState.zrActions = parsed.zrActions;
         document.getElementById('vg-total-gears').value = String(appState.virtualGear.totalGears);
       } catch (_) {}
       updateVirtualGearUI();
@@ -1939,23 +1942,18 @@
         device.addEventListener('gattserverdisconnected', onZwiftRideDisconnected);
 
         const server = await device.gatt.connect();
+        // Same order as the mapper: 0000fc82 service first, then the 00000001 service
         let service = null;
         try {
-          service = await server.getPrimaryService(ZWIFT_RIDE_SERVICE_PRIMARY);
-        } catch (_) {
           service = await server.getPrimaryService(ZWIFT_RIDE_SERVICE_LEGACY);
+        } catch (_) {
+          service = await server.getPrimaryService(ZWIFT_RIDE_SERVICE_PRIMARY);
         }
 
-        const chars = await service.getCharacteristics();
-        let notifyChar = null;
-        let writeChar = null;
-        let indicateChar = null;
-
-        for (const c of chars) {
-          if (c.uuid === ZWIFT_CHAR_MEASUREMENT_PRIMARY || c.properties.notify) notifyChar = c;
-          if (c.uuid === ZWIFT_CHAR_CONTROL_PRIMARY || c.properties.write || c.properties.writeWithoutResponse) writeChar = c;
-          if (c.uuid === ZWIFT_CHAR_RESPONSE_PRIMARY || c.properties.indicate) indicateChar = c;
-        }
+        // Look characteristics up by exact UUID, as the mapper does
+        const notifyChar = await service.getCharacteristic(ZWIFT_CHAR_MEASUREMENT_PRIMARY).catch(() => null);
+        const writeChar = await service.getCharacteristic(ZWIFT_CHAR_CONTROL_PRIMARY).catch(() => null);
+        const indicateChar = await service.getCharacteristic(ZWIFT_CHAR_RESPONSE_PRIMARY).catch(() => null);
 
         if (indicateChar) {
           try { await indicateChar.startNotifications(); } catch (_) {}
