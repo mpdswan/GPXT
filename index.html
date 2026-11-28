@@ -217,7 +217,7 @@
       <div id="ble-unsupported-alert" class="hidden bg-amber-950/90 border border-amber-500/40 rounded-2xl p-4 flex items-start gap-3 text-amber-200 text-xs sm:text-sm">
         <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400 shrink-0 mt-0.5"></i>
         <div>
-          <strong class="text-amber-100">Web Bluetooth Unavailable in Current Browser:</strong> On iPadOS, Apple's Safari blocks Web Bluetooth—please open this file in the <strong>Bluefy</strong> browser app on iPad (or Chrome/Edge on desktop/Android) to pair physically. You can also test every single feature right now using the built-in <strong>Virtual Simulator</strong> below!
+          <strong class="text-amber-100">Web Bluetooth Unavailable in Current Browser:</strong> On iPadOS, Apple's Safari blocks Web Bluetooth—please open this file in the <strong>Bluefy</strong> browser app on iPad (or Chrome/Edge on desktop/Android) to pair with your trainer or treadmill.
         </div>
       </div>
 
@@ -1061,28 +1061,24 @@
       <div id="cockpit-bottom-dock" class="absolute inset-x-3 z-20 pointer-events-none flex items-end justify-between gap-3" style="bottom: calc(env(safe-area-inset-bottom, 0px) + 7rem);">
 
         <!-- Transport and export controls, floating over the map -->
-        <div class="pointer-events-auto flex flex-col gap-2 shrink-0">
-          <div class="flex items-center gap-2">
-            <button id="btn-hud-start-pause" onclick="toggleWorkoutState()" class="min-h-[46px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center gap-2 shadow-lg transition">
-              <i data-lucide="play" class="w-4 h-4 fill-current"></i>
-              <span id="start-btn-label">Start Run</span>
-            </button>
-            <button id="btn-hud-finish" onclick="finishActivity()" class="min-h-[46px] px-3.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg transition">Finish</button>
-            <button id="btn-hud-reset" onclick="resetWorkout()" class="min-h-[46px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg transition" title="Reset Session">
-              <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
-              <span class="hidden sm:inline">Reset</span>
-            </button>
-          </div>
-          <div class="flex items-center gap-2">
-            <button onclick="toggleSplitsModal()" class="min-h-[46px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg transition">
-              <i data-lucide="list-ordered" class="w-4 h-4 text-sky-400"></i>
-              <span>Splits (<span id="hud-splits-count">0</span>)</span>
-            </button>
-            <button onclick="exportWorkoutGPX()" class="min-h-[46px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg transition">
-              <i data-lucide="download" class="w-4 h-4"></i>
-              <span>Export GPX</span>
-            </button>
-          </div>
+        <div class="pointer-events-auto flex flex-col gap-2 shrink-0 w-44">
+          <button id="btn-hud-start-pause" onclick="toggleWorkoutState()" class="min-h-[46px] w-full px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center gap-2 shadow-lg transition">
+            <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+            <span id="start-btn-label">Start Run</span>
+          </button>
+          <button id="btn-hud-finish" onclick="finishActivity()" class="min-h-[46px] w-full px-4 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-semibold text-sm flex items-center gap-2 shadow-lg transition">Finish</button>
+          <button id="btn-hud-reset" onclick="resetWorkout()" class="min-h-[46px] w-full px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 shadow-lg transition" title="Reset Session">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            <span>Reset</span>
+          </button>
+          <button onclick="toggleSplitsModal()" class="min-h-[46px] w-full px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 shadow-lg transition">
+            <i data-lucide="list-ordered" class="w-4 h-4 text-sky-400"></i>
+            <span>Splits (<span id="hud-splits-count">0</span>)</span>
+          </button>
+          <button onclick="exportWorkoutGPX()" class="min-h-[46px] w-full px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-sm flex items-center gap-2 shadow-lg transition">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Export GPX</span>
+          </button>
         </div>
 
         <!-- Gradient strip: 2 km either side of the rider -->
@@ -4074,6 +4070,10 @@
     // Gradient strip: the route from 2 km behind the rider to 2 km ahead, with the rider marked.
     const ELEV_WINDOW_HALF_M = 2000;
     function drawHudElevationCanvas() {
+      try { drawHudElevationCanvasInner(); } catch (err) { console.warn('Elevation strip:', err); }
+    }
+
+    function drawHudElevationCanvasInner() {
       const canvas = document.getElementById('hud-elevation-canvas');
       const wrap = document.getElementById('hud-elevation-wrapper');
       if (!canvas || !wrap) return;
@@ -4092,7 +4092,12 @@
       document.getElementById('hud-route-name').textContent = appState.route.name || '';
       const pts = appState.route.points;
       const total = appState.route.totalDistance || 0;
-      if (!pts || pts.length < 2 || total <= 0) return;
+      if (!pts || pts.length < 2 || total <= 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.fillText('No elevation profile loaded', 10, H / 2);
+        return;
+      }
 
       const here = Math.max(0, Math.min(total, appState.distanceMeters || 0));
       const span = Math.min(total, ELEV_WINDOW_HALF_M * 2);
@@ -4354,6 +4359,8 @@
         ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
         : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
+
+    setInterval(() => { drawHudElevationCanvas(); }, 500);
 
     function updateTelemetryHUD() {
       drawHudElevationCanvas();
