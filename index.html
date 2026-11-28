@@ -1539,13 +1539,13 @@
 
     // Default Zwift Ride Button Bitmask Map (Active-Low 32-bit mask inside 0x23 protobuf)
     const DEFAULT_ZR_ACTIONS = [
-      // Bits are the Zwift Ride keypad mask bits, from the mapping log (active-low: 0 = pressed)
-      { id: 'gear_up',       label: 'Shift Gear Up (+1)',      bits: [12], hint: 'Right shifter RS1' },
-      { id: 'gear_down',     label: 'Shift Gear Down (-1)',    bits: [13], hint: 'Right shifter RS2' },
-      { id: 'toggle_start',  label: 'Start / Pause Ride',      bits: [7, 4], hint: 'Z / A button' },
-      { id: 'realism_up',    label: 'Grade Realism +5%',       bits: [1],  hint: 'D-Pad Up' },
-      { id: 'realism_down',  label: 'Grade Realism -5%',       bits: [3],  hint: 'D-Pad Down' },
-      { id: 'gear_neutral',  label: 'Reset Gear to Neutral',   bits: [5],  hint: 'B button' }
+      // Bits are the Zwift Ride keypad mask bits from the mapping log. Several buttons can run one action.
+      { id: 'gear_down',  label: 'Down Gear (-1)',     bits: [8, 9],   hint: 'LS1 or LS2' },
+      { id: 'gear_up',    label: 'Up Gear (+1)',       bits: [12, 13], hint: 'RS1 or RS2' },
+      { id: 'zoom_in',    label: 'Zoom In Map',        bits: [14],     hint: 'RB' },
+      { id: 'zoom_out',   label: 'Zoom Out Map',       bits: [10],     hint: 'LB' },
+      { id: 'start',      label: 'Start / Resume',     bits: [4],      hint: 'A' },
+      { id: 'pause',      label: 'Pause',              bits: [5],      hint: 'B' }
     ];
 
     // Master Application State
@@ -1847,7 +1847,7 @@
         localStorage.setItem('strata_ftms_vgears_v1', JSON.stringify({
           virtualGear: appState.virtualGear,
           zrActions: appState.zrActions,
-          zrMapVersion: 2
+          zrMapVersion: 3
         }));
       } catch (_) {}
     }
@@ -1862,7 +1862,7 @@
         const parsed = JSON.parse(raw);
         if (parsed.virtualGear) Object.assign(appState.virtualGear, parsed.virtualGear);
         // Only trust saved bindings made with the current map. Older saves get the new defaults.
-        if (Array.isArray(parsed.zrActions) && parsed.zrMapVersion === 2) appState.zrActions = parsed.zrActions;
+        if (Array.isArray(parsed.zrActions) && parsed.zrMapVersion === 3) appState.zrActions = parsed.zrActions;
         document.getElementById('vg-total-gears').value = String(appState.virtualGear.totalGears);
       } catch (_) {}
       updateVirtualGearUI();
@@ -2121,22 +2121,22 @@
       return null;
     }
 
+    function setWorkoutRunning(wantRunning) {
+      if (appState.activityState === 'finished') {
+        showToast('This activity is finished. Reset to start a new one.', 'warn');
+        return;
+      }
+      if (!!appState.isRunning === wantRunning) return;
+      toggleWorkoutState();
+    }
+
     function executeZwiftRideAction(actionId) {
       if (actionId === 'gear_up') shiftVirtualGear(1);
       else if (actionId === 'gear_down') shiftVirtualGear(-1);
-      else if (actionId === 'gear_neutral') resetVirtualGearNeutral();
-      else if (actionId === 'toggle_start') toggleWorkoutState();
-      else if (actionId === 'realism_up') {
-        const sl = document.getElementById('phys-realism-slider');
-        sl.value = Math.min(150, parseInt(sl.value, 10) + 5);
-        onPhysicsControlChanged();
-        showToast(`Grade Realism: ${sl.value}%`, 'info');
-      } else if (actionId === 'realism_down') {
-        const sl = document.getElementById('phys-realism-slider');
-        sl.value = Math.max(10, parseInt(sl.value, 10) - 5);
-        onPhysicsControlChanged();
-        showToast(`Grade Realism: ${sl.value}%`, 'info');
-      }
+      else if (actionId === 'start') setWorkoutRunning(true);
+      else if (actionId === 'pause') setWorkoutRunning(false);
+      else if (actionId === 'zoom_in') { if (typeof map !== 'undefined' && map) map.zoomIn(); }
+      else if (actionId === 'zoom_out') { if (typeof map !== 'undefined' && map) map.zoomOut(); }
     }
 
     // ============================================================================
@@ -2570,27 +2570,89 @@
      * and the spin-out and torque limits are applied by the VirtualGears module (bike only).
      * Returns the speed in m/s.
      */
+    // Coasting model. Speed is stepped forward over time from the real forces.
+    // Pedalling (power, and cadence when measured): speed moves towards the power-limited speed.
+    // Coasting: decelerate from aero drag, rolling resistance and gravity only.
+    // After COAST.slowFromS seconds of coasting, speed is ramped down so it reaches zero at COAST.stopAtS.
+    // Pedalling again cancels the ramp. At standstill with no power the rider stays put.
+    const COAST = {
+      slowFromS: 20,          // seconds of coasting before the slowdown starts
+      stopAtS: 30,            // coasting time at which the rider has stopped
+      accelTauS: 2,           // seconds for speed to settle towards the power-limited speed
+      pedalW: 5,              // below this power the rider is not pedalling
+      cadenceW: 5,            // measured cadence below this (rpm) means not pedalling
+      stopMs: 0.05            // speed below this is zero
+    };
+
+    /** Deceleration (m/s2, positive = slowing) from physics only. */
+    function coastDecel(v, gradePct, massKg, crr, cda) {
+      const th = Math.atan(gradePct / 100);
+      const aero = 0.5 * 1.225 * cda * v * v / massKg;
+      const roll = 9.81 * crr * Math.cos(th);
+      const grav = 9.81 * Math.sin(th);   // negative on a descent, so it accelerates you
+      return aero + roll + grav;
+    }
+
+    function coastStep(v, dt, gradePct, massKg, crr, cda) {
+      const n = Math.max(1, Math.ceil(dt / 0.05));
+      const h = dt / n;
+      for (let i = 0; i < n && v > 0; i++) {
+        v = Math.max(0, v - coastDecel(v, gradePct, massKg, crr, cda) * h);
+      }
+      return v;
+    }
+
     function updateBikePhysics() {
       if (appState.mode !== 'bike') return 0;
       ensureProfiles();
+      const nowMs = performance.now();
+      const dt = appState.physLastMs == null ? 0 : Math.min(5, Math.max(0, (nowMs - appState.physLastMs) / 1000));
+      appState.physLastMs = nowMs;
+
       const P = Math.max(0, appState.powerW || 0);
+      const grade = appState.baseRouteGradePct || 0;
       const vg = appState.virtualGear;
+      const mass = totalMassKg();
       const s = VirtualGears.solveSpeed({
         powerW: P,
-        massKg: totalMassKg(),
-        gradePct: appState.baseRouteGradePct || 0,
+        massKg: mass,
+        gradePct: grade,
         crr: appState.rider.crr,
         cda: appState.rider.cda,
         ratio: getGearRatio(vg.currentGear),
         neutralRatio: getGearRatio(Math.ceil(vg.totalGears / 2)),
         draftFactor: appState.draftFactor
       });
-      const v = s.speedMs;
+
+      let v = appState.physSpeedMs || 0;
+      let limitedBy;
+      const pedalling = P > COAST.pedalW && (!appState.cadenceMeasured || (appState.cadenceRpm || 0) >= COAST.cadenceW);
+      if (pedalling) {
+        const target = s.speedMs;
+        v = target + (v - target) * Math.exp(-dt / COAST.accelTauS);
+        limitedBy = s.limitedBy;
+        appState.coastSec = 0;
+      } else {
+        limitedBy = 'coast';
+        const before = appState.coastSec || 0;
+        appState.coastSec = before + dt;
+        if (v > 0) {
+          v = coastStep(v, dt, grade, mass, appState.rider.crr, appState.rider.cda);
+          if (appState.coastSec > COAST.slowFromS) {
+            // Ramp so the speed reaches zero at stopAtS, measured from the start of the ramp
+            const rampLeft = Math.max(dt, COAST.stopAtS - Math.max(before, COAST.slowFromS));
+            v *= Math.max(0, 1 - dt / rampLeft);
+          }
+          if (v < COAST.stopMs) v = 0;
+        }
+      }
+      appState.physSpeedMs = v;
+
       appState.rawSpeedKmh = v * 3.6;
       appState.speedKmh = v * 3.6;
       appState.wkg = P / appState.rider.riderKg;
-      appState.limitedBy = s.limitedBy;
-      if (!appState.cadenceMeasured) appState.cadenceRpm = s.cadenceRpm;
+      appState.limitedBy = limitedBy;
+      if (!appState.cadenceMeasured) appState.cadenceRpm = pedalling ? s.cadenceRpm : 0;
       return v;
     }
 
@@ -4228,6 +4290,8 @@
 
       appState.elapsedSeconds += 1;
 
+      // Keep coasting going even when the trainer sends no new data
+      if (appState.bleConnected && appState.mode === 'bike') updateBikePhysics();
       if (appState.bleConnected && appState.speedKmh > 0) {
         advanceRunnerDistance(appState.speedKmh / 3.6);
       }
