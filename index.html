@@ -1695,6 +1695,16 @@
     });
 
     function goToStep(stepNum) {
+      // During a live or paused ride, the route and section pages are locked until the activity is finished
+      if (activityLocked() && (stepNum === 2 || stepNum === 3)) {
+        showToast('Ride in progress. Finish it to change the route or section.', 'warn');
+        return;
+      }
+      // Going to settings mid-ride pauses the ride
+      if (stepNum === 1 && appState.activityState === 'live') {
+        setWorkoutRunning(false);
+        showToast('Ride paused while you change settings.', 'info');
+      }
       appState.currentStep = stepNum;
 
       [1, 2, 3, 4].forEach(n => {
@@ -1711,6 +1721,7 @@
         }
       });
 
+      applyNavLock();
       if (stepNum === 3) setTimeout(() => drawSectionPreview(true), 60);
       if (stepNum === 4 && map) setTimeout(() => map.invalidateSize(), 60);
       if (stepNum === 2) {
@@ -2656,6 +2667,18 @@
       return v;
     }
 
+    /** Greys out the route and section tabs while a ride is live or paused. */
+    function applyNavLock() {
+      const locked = activityLocked();
+      [2, 3].forEach((n) => {
+        const b = document.getElementById(`nav-step-${n}`);
+        if (!b) return;
+        b.disabled = locked;
+        b.classList.toggle('opacity-40', locked);
+        b.classList.toggle('cursor-not-allowed', locked);
+      });
+    }
+
     function activityLocked() {
       return appState.activityState === 'live' || appState.activityState === 'paused';
     }
@@ -2675,6 +2698,7 @@
       setControlEnabled('btn-hud-start-pause', !finished);
       setControlEnabled('btn-hud-finish', locked);
       setControlEnabled('btn-hud-reset', !locked);
+      applyNavLock();
     }
 
     function finishActivity() {
