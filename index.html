@@ -361,17 +361,17 @@
                 <i data-lucide="bookmark" class="w-4 h-4 text-orange-400"></i>
                 <span id="presets-title">Treadmill Hardware Presets</span>
               </h2>
-              <span class="text-[11px] text-slate-400">Tap to switch deck profile</span>
+              <div class="flex items-center gap-2"><span class="text-[11px] text-slate-400">Tap to switch deck profile</span><button type="button" data-minimise onclick="toggleMinimise('treadmill-presets-section')" class="min-h-[32px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">Show</button></div>
             </div>
 
             <div class="grid grid-cols-1 gap-2">
               <button onclick="applyHardwarePreset('adidas_t800')" id="hw-preset-adidas_t800" class="hw-preset-card min-h-[52px] text-left p-3 rounded-xl border-2 border-orange-500 bg-orange-500/10 flex items-center justify-between transition">
                 <div>
                   <div class="font-bold text-sm text-white flex items-center gap-2">
-                    <span>Adidas T-800</span>
+                    <span>High-Incline Treadmill</span>
                     <span class="text-[10px] font-mono bg-orange-500 text-white px-1.5 py-0.5 rounded">ACTIVE</span>
                   </div>
-                  <div class="text-xs text-slate-300 mt-0.5">Decline Supported • Extreme climbs &amp; descents</div>
+                  <div class="text-xs text-slate-300 mt-0.5">Adidas T-800 • Decline supported • Extreme climbs &amp; descents</div>
                 </div>
                 <div class="font-mono text-xs font-extrabold text-orange-400 text-right">
                   <div>-6.0%</div>
@@ -398,17 +398,6 @@
                 <div class="font-mono text-xs font-bold text-emerald-400 text-right">
                   <div>0.0%</div>
                   <div>+8.0%</div>
-                </div>
-              </button>
-
-              <button onclick="applyHardwarePreset('trainer_15_nodecline')" id="hw-preset-trainer_15_nodecline" class="hw-preset-card min-h-[52px] text-left p-3 rounded-xl border border-slate-800 bg-slate-950/60 hover:bg-slate-800/70 flex items-center justify-between transition">
-                <div>
-                  <div class="font-bold text-sm text-slate-200">High-Incline Trainer (No Decline)</div>
-                  <div class="text-xs text-slate-400 mt-0.5">0% Floor — No Decline • Up to 15% incline</div>
-                </div>
-                <div class="font-mono text-xs font-bold text-amber-400 text-right">
-                  <div>0.0%</div>
-                  <div>+15.0%</div>
                 </div>
               </button>
 
@@ -493,7 +482,7 @@
           </section>
 
           <!-- Deck Incline & Speed Calibration Parameters -->
-          <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-5 shadow-xl">
+          <section id="cal-section" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-5 shadow-xl">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3.5">
               <div class="flex items-center gap-2.5">
                 <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
@@ -508,6 +497,11 @@
                 <i data-lucide="save" class="w-4 h-4"></i>
                 <span>Save Profile</span>
               </button>
+              <button onclick="loadCalibrationFromStorage()" class="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 font-semibold text-xs flex items-center gap-1.5 transition">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Load Profile</span>
+              </button>
+              <button type="button" data-minimise onclick="toggleMinimise('cal-section')" class="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">Show</button>
             </div>
 
             <!-- Decline Capability Toggle Banner (Treadmill Only) -->
@@ -607,13 +601,13 @@
           </section>
 
           <!-- Collapsible Raw FTMS & Zwift Ride Hex Inspector -->
-          <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+          <section id="packet-inspector" class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
             <div class="px-4 py-3 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between">
               <div class="flex items-center gap-2">
                 <i data-lucide="terminal" class="w-4 h-4 text-emerald-400"></i>
                 <span class="font-bold text-xs uppercase tracking-wider text-slate-300">BLE Packet Inspector (FTMS &amp; Zwift Ride)</span>
               </div>
-              <button onclick="clearHexLog()" class="text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded bg-slate-800">Clear</button>
+              <div class="flex items-center gap-2"><button onclick="clearHexLog()" class="text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded bg-slate-800">Clear</button><button type="button" data-minimise onclick="toggleMinimise('packet-inspector')" class="text-xs text-slate-300 hover:text-white px-2.5 py-1 rounded bg-slate-800">Show</button></div>
             </div>
             <div id="ftms-hex-log" class="p-3 font-mono text-[11px] leading-relaxed h-36 overflow-y-auto space-y-1 bg-slate-950/50">
               <div class="text-slate-500">[SYSTEM] Ready. Supports FTMS Treadmills, Smart Trainers &amp; Zwift Ride Virtual Gears.</div>
@@ -875,6 +869,25 @@
       <div id="sec-preview-wrapper" class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
         <canvas id="sec-preview-canvas" class="w-full h-36 block"></canvas>
       </div>
+      <div id="race-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-orange-400 uppercase tracking-wider">Race mode</span>
+          <span id="race-card-summary" class="text-[11px] font-mono text-slate-400 truncate"></span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button type="button" data-race="free" onclick="setRaceMode('free')" class="race-mode-btn min-h-[44px] rounded-xl text-xs font-bold px-2">Free ride</button>
+          <button type="button" data-race="pb" onclick="setRaceMode('pb')" class="race-mode-btn min-h-[44px] rounded-xl text-xs font-bold px-2">Race a PB</button>
+          <button type="button" data-race="time" onclick="setRaceMode('time')" class="race-mode-btn min-h-[44px] rounded-xl text-xs font-bold px-2">Race a time</button>
+          <button type="button" data-race="pace" onclick="setRaceMode('pace')" class="race-mode-btn min-h-[44px] rounded-xl text-xs font-bold px-2">Race a pace</button>
+        </div>
+        <div id="race-inputs" class="hidden flex items-center gap-3 flex-wrap">
+          <span id="race-input-label" class="text-xs font-bold text-slate-300">Target</span>
+          <input type="text" id="race-target-input" placeholder="h:mm:ss" onchange="applyRaceInput()" class="w-32 min-h-[38px] bg-slate-950 border border-slate-700 rounded-lg px-2 font-mono text-sm font-bold text-emerald-400 focus:outline-none focus:border-orange-500" />
+          <span id="race-input-unit" class="text-xs text-slate-500 font-mono">h:mm:ss</span>
+          <span id="race-derived" class="text-[11px] font-mono text-slate-400"></span>
+        </div>
+        <p id="race-hint" class="text-[11px] text-slate-500"></p>
+      </div>
       <div class="rounded-2xl overflow-hidden border border-slate-800">
     <!-- RECCE SECTION BAR: sits under the map so the course can be trimmed before starting -->
     <div id="section-bar" class="shrink-0 bg-slate-950 border-t border-slate-800 px-3 py-2.5 flex flex-col gap-2">
@@ -922,6 +935,22 @@
     <!-- FULL-BLEED MAXIMIZED LEAFLET MAP -->
     <div id="map-container" class="relative flex-1 w-full h-full">
       <div id="map" class="w-full h-full"></div>
+
+      <!-- RACE GAP PILL: ahead/behind the race target, with a physical gauge (hidden in free ride) -->
+      <div id="race-pill" class="hidden absolute left-3 right-3 bottom-3 z-30 pointer-events-none flex justify-center">
+        <div class="bg-slate-950/90 backdrop-blur-md border border-slate-700 rounded-2xl px-4 py-2.5 shadow-xl w-full max-w-md">
+          <div class="flex items-center justify-between gap-3">
+            <span id="race-pill-label" class="text-[10px] font-bold uppercase tracking-wider text-slate-400">vs target</span>
+            <span id="race-pill-gap" class="font-mono text-xl font-black text-white">--</span>
+            <span id="race-pill-sub" class="font-mono text-[11px] text-slate-400">--</span>
+          </div>
+          <div class="relative h-2.5 mt-2 rounded-full bg-slate-800 overflow-hidden">
+            <div class="absolute inset-y-0 left-1/2 w-px bg-slate-300 z-10"></div>
+            <div id="race-pill-fill" class="absolute top-0 bottom-0 bg-emerald-500" style="left:50%;width:0%"></div>
+          </div>
+          <div class="flex justify-between text-[9px] font-mono text-slate-500 mt-1"><span>behind 60s</span><span>target</span><span>ahead 60s</span></div>
+        </div>
+      </div>
 
       <!-- TOP FLOATING HUD BAR: Primary Telemetry Cards (Compact & High Contrast for iPad) -->
       <div id="cockpit-top-hud" class="absolute top-3 left-3 right-3 z-20 pointer-events-none flex flex-col gap-2">
@@ -2710,7 +2739,8 @@
       document.querySelector('#btn-hud-start-pause span').textContent = 'Finished';
       updateActivityLock();
       updateTelemetryHUD();
-      showToast('Activity finished. Export the GPX, or reset to start another.', 'success');
+      const newPb = maybeSavePb();
+      showToast(newPb ? 'Activity finished. New PB saved for this section. Export the GPX, or reset to start another.' : 'Activity finished. Export the GPX, or reset to start another.', 'success');
     }
 
     function setMode(mode) {
@@ -3977,16 +4007,16 @@
       const runnerIcon = L.divIcon({
         className: 'runner-marker-wrapper',
         html: `
-          <div class="relative flex items-center justify-center w-7 h-7 -ml-1.5 -mt-1.5">
-            <span class="runner-beacon-ring absolute inline-flex h-full w-full rounded-full bg-orange-500 opacity-80"></span>
-            <span class="relative inline-flex rounded-full h-4 w-4 bg-orange-500 border-2 border-white shadow-xl"></span>
-          </div>
+          <svg class="runner-arrow-svg" viewBox="0 0 24 24" width="30" height="30" style="display:block;transform:rotate(0deg);transition:transform .25s linear;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7));overflow:visible">
+            <path d="M12 1.5 L21.5 21.5 L12 16.8 L2.5 21.5 Z" fill="#f97316" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
         `,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8]
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
       });
 
       runnerMarker = L.marker([pts[0].lat, pts[0].lon], { icon: runnerIcon, zIndexOffset: 1000 }).addTo(map);
+      if (ghostMarker) { ghostMarker.remove(); ghostMarker = null; }
       if (fitView) fitRouteBoundsOnMap();
     }
 
@@ -4026,6 +4056,8 @@
       const aheadPos = getInterpolatedPointAtDistance(lookaheadDist) || pos;
 
       updateHeadingUp();
+      updateRunnerArrow();
+      updateRaceUI();
 
       if (runnerMarker && map) {
         runnerMarker.setLatLng([pos.lat, pos.lon]);
@@ -4597,5 +4629,293 @@
       return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
   </script>
+  <style>.min-hidden{display:none !important}</style>
+  <script>
+    // Minimising: hides everything in a panel except its header row
+    function minimiseSection(sectionId, minimised) {
+      const sec = document.getElementById(sectionId);
+      if (!sec) return;
+      Array.from(sec.children).slice(1).forEach((el) => el.classList.toggle('min-hidden', minimised));
+      sec.dataset.minimised = minimised ? '1' : '0';
+      const btn = sec.querySelector('[data-minimise]');
+      if (btn) btn.textContent = minimised ? 'Show' : 'Hide';
+    }
+
+    function toggleMinimise(sectionId) {
+      const sec = document.getElementById(sectionId);
+      if (!sec) return;
+      minimiseSection(sectionId, sec.dataset.minimised !== '1');
+    }
+
+    function highlightHardwarePreset(presetId) {
+      document.querySelectorAll('.hw-preset-card').forEach((card) => {
+        card.className = 'hw-preset-card min-h-[52px] text-left p-3 rounded-xl border border-slate-800 bg-slate-950/60 hover:bg-slate-800/70 flex items-center justify-between transition';
+      });
+      const sel = document.getElementById(`hw-preset-${presetId}`);
+      if (sel) sel.className = 'hw-preset-card min-h-[52px] text-left p-3 rounded-xl border-2 border-orange-500 bg-orange-500/10 flex items-center justify-between transition';
+    }
+
+    function loadCalibrationFromStorage() {
+      let hasSaved = false;
+      try { hasSaved = !!localStorage.getItem('strata_ftms_calibration_v2'); } catch (_) {}
+      if (!hasSaved) {
+        showToast('No saved deck profile yet. Save one first.', 'warn');
+        return;
+      }
+      loadSavedCalibration();
+      // Profiles saved before a preset was removed fall back to Custom, keeping their saved range
+      const known = ['adidas_t800', 'studio_12', 'compact_8', 'custom'];
+      if (!known.includes(appState.calibration.presetId)) appState.calibration.presetId = 'custom';
+      highlightHardwarePreset(appState.calibration.presetId);
+      showToast('Profile loaded!', 'success');
+    }
+
+    // Everything minimisable starts minimised
+    ['treadmill-presets-section', 'cal-section', 'packet-inspector'].forEach((id) => minimiseSection(id, true));
+  </script>
+<style>
+  .race-mode-btn.is-on { background: #ea580c; border: 1px solid #fb923c; color: #ffffff; }
+  .race-mode-btn.is-off { background: #1e293b; border: 1px solid #334155; color: #cbd5e1; }
+</style>
+<script>
+// ============================================================================
+// RACE MODES: free ride, race a stored PB, race a target time, race a target pace
+// The pacer is not a flat speed: it runs faster on descents and slower on climbs,
+// with speed multiplier m(g) = exp(-k * grade%). Time per metre is 1/(v * m(g)),
+// so the total time over the section is exactly the target.
+// ============================================================================
+const PB_STORE_KEY = 'gpxt_race_pbs_v1';
+const RACE_GRADE_K = 0.03;        // tunable: larger = bigger gradient effect on the pacer
+const RACE_GAUGE_RANGE_S = 60;    // gauge full scale, +/- seconds
+let raceState = { mode: 'free', targetSec: null, input: '' };
+let racePacing = { pts: null, len: 0, totalDist: 0, cumW: null, total: 0 };
+let ghostMarker = null;
+
+function fmtHms(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function fmtMss(sec) {
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function parseDurationText(txt) {
+  const parts = String(txt || '').trim().split(':').map(s => Number(s.trim()));
+  if (!parts.length || parts.length > 3 || parts.some(n => !Number.isFinite(n) || n < 0)) return null;
+  let sec = 0;
+  if (parts.length === 1) sec = parts[0];
+  else if (parts.length === 2) sec = parts[0] * 60 + parts[1];
+  else sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return sec > 0 ? sec : null;
+}
+
+// ---- Personal bests, stored per route and section (localStorage, per viewer) ----
+function raceSectionKey() {
+  const sec = appState.section;
+  const total = appState.route.totalDistance;
+  return `${appState.route.name || 'route'}|${Math.round(sec ? sec.startM : 0)}|${Math.round(sec ? sec.endM : total)}`;
+}
+
+function loadPbs() {
+  try { return JSON.parse(localStorage.getItem(PB_STORE_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+
+function savePbs(obj) {
+  try { localStorage.setItem(PB_STORE_KEY, JSON.stringify(obj)); } catch (e) { /* storage blocked: PB just not kept */ }
+}
+
+// Called on finish. Only counts if the section was completed (99%+ of its distance).
+function maybeSavePb() {
+  const total = appState.route.totalDistance;
+  if (!(appState.distanceMeters >= total * 0.99) || !(appState.elapsedSeconds > 0)) return false;
+  const key = raceSectionKey();
+  const pbs = loadPbs();
+  const cur = pbs[key];
+  const sec = Math.round(appState.elapsedSeconds);
+  if (cur && sec >= cur.sec) return false;
+  pbs[key] = { sec, date: new Date().toISOString().slice(0, 10), km: +(total / 1000).toFixed(3) };
+  savePbs(pbs);
+  return true;
+}
+
+// ---- Pacing profile: cumulative gradient-weighted time along the section ----
+function buildRacePacing() {
+  const pts = appState.route.points;
+  const total = appState.route.totalDistance;
+  if (!pts || pts.length < 2) { racePacing = { pts: null, len: 0, totalDist: 0, cumW: null, total: 0 }; return; }
+  if (racePacing.pts === pts && racePacing.len === pts.length && racePacing.totalDist === total) return;
+  const cumW = new Float64Array(pts.length);
+  for (let i = 1; i < pts.length; i++) {
+    const seg = Math.max(0, pts[i].distFromStart - pts[i - 1].distFromStart);
+    const g = ((pts[i].simGradePct || 0) + (pts[i - 1].simGradePct || 0)) / 2;
+    cumW[i] = cumW[i - 1] + seg * Math.exp(RACE_GRADE_K * g); // seg / m(g), m(g) = exp(-k g)
+  }
+  racePacing = { pts, len: pts.length, totalDist: total, cumW, total: cumW[pts.length - 1] };
+}
+
+function cumWAtDistance(d) {
+  const { pts, cumW } = racePacing;
+  const n = pts.length;
+  if (d <= 0) return 0;
+  if (d >= pts[n - 1].distFromStart) return cumW[n - 1];
+  let lo = 0, hi = n - 1;
+  while (lo < hi - 1) { const mid = (lo + hi) >> 1; if (pts[mid].distFromStart <= d) lo = mid; else hi = mid; }
+  const span = pts[hi].distFromStart - pts[lo].distFromStart;
+  const t = span > 0 ? (d - pts[lo].distFromStart) / span : 0;
+  return cumW[lo] + (cumW[hi] - cumW[lo]) * t;
+}
+
+function distAtCumW(w) {
+  const { pts, cumW } = racePacing;
+  const n = pts.length;
+  if (w <= 0) return 0;
+  if (w >= cumW[n - 1]) return pts[n - 1].distFromStart;
+  let lo = 0, hi = n - 1;
+  while (lo < hi - 1) { const mid = (lo + hi) >> 1; if (cumW[mid] <= w) lo = mid; else hi = mid; }
+  const span = cumW[hi] - cumW[lo];
+  const t = span > 0 ? (w - cumW[lo]) / span : 0;
+  return pts[lo].distFromStart + (pts[hi].distFromStart - pts[lo].distFromStart) * t;
+}
+
+// Distance the target pacer has covered after tSec
+function ghostDistanceAtTime(tSec) {
+  buildRacePacing();
+  const T = raceState.targetSec;
+  if (!racePacing.total || !T) return 0;
+  return distAtCumW((tSec / T) * racePacing.total);
+}
+
+// Time the target pacer takes to reach distance d
+function ghostTimeAtDistance(d) {
+  buildRacePacing();
+  const T = raceState.targetSec;
+  if (!racePacing.total || !T) return 0;
+  return T * cumWAtDistance(d) / racePacing.total;
+}
+
+// ---- Race card (page 3) ----
+function setRaceMode(mode) {
+  if (activityLocked()) { showToast('Finish the activity before changing race mode.', 'warn'); return; }
+  raceState.mode = mode;
+  const pb = loadPbs()[raceSectionKey()];
+  raceState.input = (mode === 'pb' && pb) ? fmtHms(pb.sec) : '';
+  const el = document.getElementById('race-target-input');
+  if (el) el.value = raceState.input;
+  applyRaceInput();
+}
+
+function applyRaceInput() {
+  const el = document.getElementById('race-target-input');
+  raceState.input = el ? el.value : '';
+  const km = appState.route.totalDistance / 1000;
+  const imp = appState.units === 'imperial';
+  let sec = null;
+  if (raceState.mode === 'pb' || raceState.mode === 'time') {
+    sec = parseDurationText(raceState.input);
+  } else if (raceState.mode === 'pace') {
+    const perUnit = parseDurationText(raceState.input);
+    if (perUnit) sec = (imp ? perUnit / 1.609344 : perUnit) * km;
+  }
+  raceState.targetSec = (sec && km > 0) ? sec : null;
+  updateRaceCardUI();
+  updateRaceUI();
+}
+
+function updateRaceCardUI() {
+  const card = document.getElementById('race-card');
+  if (!card) return;
+  const imp = appState.units === 'imperial';
+  const km = appState.route.totalDistance / 1000;
+  document.querySelectorAll('.race-mode-btn').forEach(b => {
+    const on = b.dataset.race === raceState.mode;
+    b.classList.toggle('is-on', on);
+    b.classList.toggle('is-off', !on);
+  });
+  const isFree = raceState.mode === 'free';
+  document.getElementById('race-inputs').classList.toggle('hidden', isFree);
+  const label = { pb: 'Previous time', time: 'Finish time', pace: `Pace ${imp ? '/mi' : '/km'}` }[raceState.mode] || '';
+  document.getElementById('race-input-label').textContent = label;
+  const unit = raceState.mode === 'pace' ? 'm:ss' : 'h:mm:ss';
+  document.getElementById('race-input-unit').textContent = unit;
+  document.getElementById('race-target-input').placeholder = unit;
+
+  let derived = '';
+  if (raceState.targetSec && km > 0) {
+    const kmh = km / (raceState.targetSec / 3600);
+    const speed = imp ? `${(kmh * 0.621371).toFixed(1)} mph` : `${kmh.toFixed(1)} km/h`;
+    derived = `${fmtHms(raceState.targetSec)} · avg ${formatPace(kmh, imp)}${imp ? '/mi' : '/km'} · ${speed}`;
+  }
+  document.getElementById('race-derived').textContent = derived;
+
+  const pb = loadPbs()[raceSectionKey()];
+  document.getElementById('race-card-summary').textContent = pb ? `Stored PB ${fmtHms(pb.sec)} · ${pb.date}` : 'No stored PB for this section';
+
+  let hint;
+  if (isFree) hint = 'No target. Ride or run at your own effort.';
+  else if (raceState.targetSec) hint = 'The pacer runs faster on descents and slower on climbs, averaging out to this target across the section.';
+  else if (raceState.mode === 'pb') hint = pb ? 'Enter a different time to override the stored PB.' : 'No stored PB for this section yet. Enter a time, or finish a full section to set one.';
+  else hint = raceState.mode === 'pace' ? 'Enter a pace as m:ss per ' + (imp ? 'mile' : 'km') + '.' : 'Enter a finish time as h:mm:ss.';
+  document.getElementById('race-hint').textContent = hint;
+}
+
+// ---- Runner arrow: points in the direction of travel ----
+function updateRunnerArrow() {
+  if (!runnerMarker) return;
+  const h = headingAtDistance(appState.distanceMeters);
+  if (h === null) return;
+  const el = runnerMarker.getElement();
+  const svg = el && el.querySelector('.runner-arrow-svg');
+  if (svg) svg.style.transform = `rotate(${h.toFixed(1)}deg)`;
+}
+
+// ---- Live race: target dot on the map and gap pill (page 4) ----
+function updateRaceUI() {
+  const pill = document.getElementById('race-pill');
+  const active = raceState.mode !== 'free' && raceState.targetSec && appState.route.points && appState.route.points.length > 1;
+  if (!active) {
+    if (pill) pill.classList.add('hidden');
+    if (ghostMarker) { ghostMarker.remove(); ghostMarker = null; }
+    return;
+  }
+
+  const elapsed = appState.elapsedSeconds || 0;
+  const ghostD = ghostDistanceAtTime(elapsed);
+  const aheadSec = ghostTimeAtDistance(appState.distanceMeters) - elapsed; // > 0 = ahead of target
+  const aheadM = appState.distanceMeters - ghostD;
+
+  const p = getInterpolatedPointAtDistance(ghostD);
+  if (p && map) {
+    if (!ghostMarker) {
+      ghostMarker = L.circleMarker([p.lat, p.lon], { radius: 8, fillColor: '#38bdf8', color: '#ffffff', weight: 2, fillOpacity: 1 })
+        .bindTooltip('Target').addTo(map);
+    } else {
+      ghostMarker.setLatLng([p.lat, p.lon]);
+    }
+  }
+
+  const ahead = aheadSec >= 0;
+  const pct = Math.max(-1, Math.min(1, aheadSec / RACE_GAUGE_RANGE_S));
+  const w = Math.abs(pct) * 50;
+  const fill = document.getElementById('race-pill-fill');
+  fill.style.left = ahead ? '50%' : `${50 - w}%`;
+  fill.style.width = `${w}%`;
+  fill.className = `absolute top-0 bottom-0 ${ahead ? 'bg-emerald-500' : 'bg-rose-500'}`;
+
+  const label = { pb: 'vs previous time', time: 'vs target time', pace: 'vs target pace' }[raceState.mode] || 'vs target';
+  document.getElementById('race-pill-label').textContent = `${label} · ${fmtHms(raceState.targetSec)}`;
+  const gapEl = document.getElementById('race-pill-gap');
+  gapEl.textContent = `${ahead ? '+' : '−'}${fmtMss(Math.abs(aheadSec))}`;
+  gapEl.className = `font-mono text-xl font-black ${ahead ? 'text-emerald-400' : 'text-rose-400'}`;
+  const metresGap = Math.round(Math.abs(aheadM));
+  document.getElementById('race-pill-sub').textContent = `${ahead ? 'ahead' : 'behind'} · ${metresGap} m`;
+  if (pill) pill.classList.remove('hidden');
+}
+
+// Initialise the race card on load
+updateRaceCardUI();
+</script>
 </body>
 </html>
