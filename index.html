@@ -1215,6 +1215,7 @@
     torqueRefRpm: 90,         // cadence at which full sustained torque is available
     torqueFloor: 0.8,         // fraction of maxTorque available at near-zero cadence (grinding is harder to hold)
     drivetrainEff: 0.97,
+    gearCrrPerFactor: 0.005,  // extra Crr per unit of gear factor above neutral (trainer Crr is capped at crrMax)
     calSpeedMs: 8.0,          // Strava calibration: flat at 8.0 m/s ...
     calCadenceRpm: 78,        // ... held about 78 rpm in the neutral gear
     gradeStepPct: 0.1,
@@ -1342,15 +1343,14 @@
    */
   function trainerTarget(input) {
     const difficulty = clamp(finiteOr(input.difficulty, DEFAULTS.trainerDifficulty), 0, 1);
-    // Fixed-ratio bike: the virtual gear is felt through resistance, so grade, Crr and Cw scale by the gear factor.
-    // The speed model applies the same factor, so speed and trainer load agree.
-    const gf = Math.max(0, finiteOr(input.gearFactor, 1));
-    let grade = finiteOr(input.terrainGradePct, 0) * difficulty * gf;
+    // The hill is the GPX hill. A harder gear adds rolling resistance (opposes motion both up and down).
+    const gc = Math.max(0, finiteOr(input.gearFactor, 1) - 1) * DEFAULTS.gearCrrPerFactor;
+    let grade = finiteOr(input.terrainGradePct, 0) * difficulty;
     if (input.limits) grade = clamp(grade, input.limits.min, input.limits.max);
     return {
       gradePct: grade,
-      crr: clamp(input.crr * gf, 0, DEFAULTS.crrMax),
-      cw: clamp(cdaToCw(input.cda) * gf, 0, DEFAULTS.cwMax)
+      crr: clamp(input.crr + gc, 0, DEFAULTS.crrMax),
+      cw: clamp(cdaToCw(input.cda), 0, DEFAULTS.cwMax)
     };
   }
 
@@ -1532,7 +1532,7 @@
     check('trainer difficulty 0.5 gives half the grade in neutral', trainerTarget({ terrainGradePct: 8, difficulty: 0.5, gearFactor: 1, crr: 0.005, cda: 0.32 }).gradePct === 4);
     const tLo = trainerTarget({ terrainGradePct: 4, difficulty: 0.5, gearFactor: 0.5, crr: 0.005, cda: 0.32 });
     const tHi = trainerTarget({ terrainGradePct: 4, difficulty: 0.5, gearFactor: 2, crr: 0.005, cda: 0.32 });
-    check('higher gears raise trainer grade, Crr and Cw', tHi.gradePct > tLo.gradePct && tHi.crr > tLo.crr && tHi.cw > tLo.cw);
+    check('gear leaves the hill alone and raises Crr only', tHi.gradePct === tLo.gradePct && tHi.crr > tLo.crr && tHi.cw === tLo.cw);
     const tClamp = trainerTarget({ terrainGradePct: 40, difficulty: 1, gearFactor: 3, crr: 0.02, cda: 1, limits: { min: -10, max: 16 } });
     check('trainer grade clamps to hardware limits', tClamp.gradePct === 16 && tClamp.crr <= DEFAULTS.crrMax && tClamp.cw <= DEFAULTS.cwMax);
 
@@ -2673,12 +2673,25 @@
     function coastStep(v, dt, gradePct, massKg, crr, cda) {
       const n = Math.max(1, Math.ceil(dt / 0.05));
       const h = dt / n;
-      for (let i = 0; i < n && v > 0; i++) {
+      for (let i = 0; i < n; i++) {
         v = Math.max(0, v - coastDecel(v, gradePct, massKg, crr, cda) * h);
       }
       return v;
     }
 
+    // Same gear load the trainer receives, as extra Crr, capped to the hardware limit
+    const GEAR_CRR_PER_FACTOR = 0.005;
+    const CRR_MAX = 0.0255;
+    const CAL_SPEED_MS = 8.0, CAL_CADENCE_RPM = 78;   // must match VirtualGears DEFAULTS
+    function effectiveCrr(gf) {
+      return Math.min(CRR_MAX, appState.rider.crr + Math.max(0, gf - 1) * GEAR_CRR_PER_FACTOR);
+    }
+
+    /**
+     * Bike physics. Pedalling: cadence and gear set a speed ceiling (cadence x metres per crank turn),
+     * and the force balance (power, torque limit, road load, gear load, inertia) sets the speed the rider
+     * can actually hold. Coasting: road load only, with the slowdown after COAST.slowFromS.
+     */
     function updateBikePhysics() {
       if (appState.mode !== 'bike') return 0;
       ensureProfiles();
@@ -2687,63 +2700,89 @@
       appState.physLastMs = nowMs;
 
       const P = Math.max(0, appState.powerW || 0);
-      // Same grade the trainer receives (route grade x trainer difficulty), so speed and load agree
       const gf = getGearFactor();
-      const grade = (appState.baseRouteGradePct || 0) * Math.min(1, Math.max(0, appState.trainerDifficulty ?? 1)) * gf;
-      const vg = appState.virtualGear;
+      const grade = (appState.baseRouteGradePct || 0) * Math.min(1, Math.max(0, appState.trainerDifficulty ?? 1));
       const mass = totalMassKg();
-      // Force balance: m_eff * dv/dt = F_drive - F_road. Rotating wheels/drivetrain add to the mass.
       const mEff = mass + ROTATING_KG;
-      const cdaEff = appState.rider.cda * appState.draftFactor * gf;
-      const crr = appState.rider.crr * gf;
+      const cdaEff = appState.rider.cda * appState.draftFactor;
+      const crr = effectiveCrr(gf);
+      const vg = appState.virtualGear;
       const ratio = getGearRatio(vg.currentGear);
       const neutral = getGearRatio(Math.ceil(vg.totalGears / 2));
+      const kr = (CAL_SPEED_MS / (CAL_CADENCE_RPM * neutral)) * ratio;   // m/s per rpm in this gear
+      const maxCad = DEFAULTS_MAX_CAD();
+      const maxTorque = DEFAULTS_MAX_TORQUE();
+      const eff = 0.97;
 
-      const pedalling = P > COAST.pedalW && (!appState.cadenceMeasured || (appState.cadenceRpm || 0) >= COAST.cadenceW);
+      const measured = appState.cadenceMeasured;
+      const cadM = measured ? (appState.cadenceRpm || 0) : null;
+      // Measured cadence means the legs are turning, so the cadence ceiling applies even at near-zero power
+      const pedalling = measured ? cadM >= COAST.cadenceW : P > COAST.pedalW;
       let v = appState.physSpeedMs || 0;
       let limitedBy = 'coast';
       let cadence = 0;
-      const sub = Math.max(1, Math.ceil(dt / 0.05));
-      const h = dt / sub;
-      for (let k = 0; k < sub; k++) {
-        let driveF = 0;
-        if (pedalling) {
-          const d = VirtualGears.driveForceN({
-            powerW: P, v, ratio, neutralRatio: neutral
-          });
-          driveF = d.forceN;
-          cadence = d.cadenceRpm;
-          limitedBy = d.limitedBy;
-        }
-        // coastDecel returns road deceleration per kg (aero + rolling + gravity), positive = slowing
-        const roadF = coastDecel(v, grade, mass, crr, cdaEff) * mass;
-        v = Math.max(0, v + ((driveF - roadF) / mEff) * h);
-      }
 
-      if (!pedalling) {
+      if (pedalling) {
+        const sub = Math.max(1, Math.ceil(dt / 0.05));
+        const h = dt / sub;
+        for (let k = 0; k < sub; k++) {
+          const cadNow = cadM !== null ? cadM : v / Math.max(1e-6, kr);
+          let driveF, lim;
+          if (cadM === null && cadNow > maxCad) {
+            driveF = 0; lim = 'cadence';
+          } else {
+            const tCap = maxTorque * Math.min(1, Math.max(0.8, 0.8 + 0.2 * cadNow / 90));
+            const forceTorque = (tCap * 2 * Math.PI) / (60 * Math.max(1e-6, kr));
+            const forcePower = (P * eff) / Math.max(v, 0.3);
+            driveF = Math.min(forcePower, forceTorque);
+            lim = forcePower <= forceTorque ? 'power' : 'torque';
+          }
+          limitedBy = lim;
+          cadence = cadNow;
+          // gear load is included through crr; coastDecel is aero + rolling + gravity per kg
+          const roadF = coastDecel(v, grade, mass, crr, cdaEff) * mass;
+          v = Math.max(0, v + ((driveF - roadF) / mEff) * h);
+        }
+        // Cadence ceiling: you cannot go faster than your cadence and gear allow
+        if (cadM !== null) {
+          const vKin = cadM * kr;
+          if (v > vKin) v = vKin;
+          cadence = cadM;
+        }
+        appState.coastSec = 0;
+        appState.hasPedalled = true;
+      } else {
         limitedBy = 'coast';
         const before = appState.coastSec || 0;
         appState.coastSec = before + dt;
-        if (v > 0) {
-          if (appState.coastSec > COAST.slowFromS) {
-            // Ramp so the speed reaches zero at stopAtS, measured from the start of the ramp
-            const rampLeft = Math.max(dt, COAST.stopAtS - Math.max(before, COAST.slowFromS));
-            v *= Math.max(0, 1 - dt / rampLeft);
-          }
-          if (v < COAST.stopMs) v = 0;
+        // From a standstill you only roll once you have pedalled since stopping (no rolling off a steep start)
+        if (v > 0 || appState.hasPedalled) {
+          v = coastStep(v, dt, grade, mass, crr, cdaEff);
         }
-      } else {
-        appState.coastSec = 0;
+        if (appState.coastSec > COAST.slowFromS && v > 0) {
+          // Ramp so the speed reaches zero at stopAtS, measured from the start of the ramp
+          const rampLeft = Math.max(dt, COAST.stopAtS - Math.max(before, COAST.slowFromS));
+          v *= Math.max(0, 1 - dt / rampLeft);
+        }
+        if (v < COAST.stopMs) v = 0;
+        if (v === 0) appState.hasPedalled = false;
       }
       appState.physSpeedMs = v;
+
+      // Power your legs would need to hold this speed on this grade (gravity assist reduces it on a descent)
+      const roadNow = coastDecel(v, grade, mass, crr, cdaEff) * mass;
+      appState.requiredPowerW = Math.max(0, roadNow * v / eff);
 
       appState.rawSpeedKmh = v * 3.6;
       appState.speedKmh = v * 3.6;
       appState.wkg = P / appState.rider.riderKg;
       appState.limitedBy = limitedBy;
-      if (!appState.cadenceMeasured) appState.cadenceRpm = pedalling ? Math.round(cadence) : 0;
+      if (!appState.cadenceMeasured) appState.cadenceRpm = pedalling ? Math.round(v / Math.max(1e-6, kr)) : 0;
       return v;
     }
+
+    function DEFAULTS_MAX_CAD() { return 120; }
+    function DEFAULTS_MAX_TORQUE() { return 60; }
 
     /** Greys out the route and section tabs while a ride is live or paused. */
     function applyNavLock() {
