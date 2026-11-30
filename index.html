@@ -1215,6 +1215,7 @@
     torqueRefRpm: 90,         // cadence at which full sustained torque is available
     torqueFloor: 0.8,         // fraction of maxTorque available at near-zero cadence (grinding is harder to hold)
     drivetrainEff: 0.97,
+    downhillGearScale: 0.5,   // share of the gear's pedal resistance felt on a descent
     gearGradeK: 4.1,          // grade offset (%) per ln(gear factor): about 0.5% per gear step, top ~ +4.3%, bottom ~ -3.9%
     calSpeedMs: 8.0,          // Strava calibration: flat at 8.0 m/s ...
     calCadenceRpm: 78,        // ... held about 78 rpm in the neutral gear
@@ -1350,7 +1351,11 @@
     const difficulty = clamp(finiteOr(input.difficulty, DEFAULTS.trainerDifficulty), 0, 1);
     // Terrain grade scaled by difficulty, plus a gear grade offset. The offset is additive, so a harder gear
     // brakes a descent (pushes it towards a climb) and an easier gear assists, in the same way.
-    let grade = finiteOr(input.terrainGradePct, 0) * difficulty + gearGradeOffsetPct(finiteOr(input.gearFactor, 1));
+    // On a descent the gear's extra pedal resistance is damped: gravity is helping you, so a harder gear
+    // feels only slightly harder than it does on the flat.
+    const terrain = finiteOr(input.terrainGradePct, 0) * difficulty;
+    const gearOffset = gearGradeOffsetPct(finiteOr(input.gearFactor, 1));
+    let grade = terrain + (terrain < 0 ? gearOffset * DEFAULTS.downhillGearScale : gearOffset);
     if (input.limits) grade = clamp(grade, input.limits.min, input.limits.max);
     return {
       gradePct: grade,
@@ -2702,9 +2707,9 @@
 
       const P = Math.max(0, appState.powerW || 0);
       const gf = getGearFactor();
-      // Same grade the trainer receives: route grade x difficulty, plus the gear grade offset
-      const grade = (appState.baseRouteGradePct || 0) * Math.min(1, Math.max(0, appState.trainerDifficulty ?? 1))
-        + VirtualGears.gearGradeOffsetPct(gf);
+      // Road grade only: gravity and drag do not depend on gear. The gear acts through the chain (cadence x
+      // metres per turn) and through the trainer's pedal resistance, not through a fake grade.
+      const grade = (appState.baseRouteGradePct || 0) * Math.min(1, Math.max(0, appState.trainerDifficulty ?? 1));
       const mass = totalMassKg();
       const mEff = mass + ROTATING_KG;
       const cdaEff = appState.rider.cda * appState.draftFactor;
@@ -2725,7 +2730,26 @@
       let limitedBy = 'coast';
       let cadence = 0;
 
-      if (pedalling) {
+      if (pedalling && measured) {
+        // Chain lock: with measured cadence the wheel turns cadence x metres per turn in this gear.
+        // Your legs set the speed; the gear sets the distance per turn. If the road would carry you faster
+        // than your legs turn, the freehub disengages and you coast on road load until the legs catch up.
+        const sub = Math.max(1, Math.ceil(dt / 0.05));
+        const h = dt / sub;
+        const vLock = cadM * kr;
+        for (let k = 0; k < sub; k++) {
+          if (v <= vLock) {
+            v = vLock;
+            limitedBy = 'chain';
+          } else {
+            v = coastStep(v, h, grade, mass, crr, cdaEff);
+            limitedBy = 'freehub';
+          }
+        }
+        cadence = cadM;
+        appState.coastSec = 0;
+        appState.hasPedalled = true;
+      } else if (pedalling) {
         const sub = Math.max(1, Math.ceil(dt / 0.05));
         const h = dt / sub;
         for (let k = 0; k < sub; k++) {
