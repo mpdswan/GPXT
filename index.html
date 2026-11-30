@@ -1215,7 +1215,7 @@
     torqueRefRpm: 90,         // cadence at which full sustained torque is available
     torqueFloor: 0.8,         // fraction of maxTorque available at near-zero cadence (grinding is harder to hold)
     drivetrainEff: 0.97,
-    gearGradeK: 2.5,          // grade offset (%) per ln(gear factor): top gear ~ +2.6% on the flat, bottom ~ -2.4%
+    gearGradeK: 4.1,          // grade offset (%) per ln(gear factor): about 0.5% per gear step, top ~ +4.3%, bottom ~ -3.9%
     calSpeedMs: 8.0,          // Strava calibration: flat at 8.0 m/s ...
     calCadenceRpm: 78,        // ... held about 78 rpm in the neutral gear
     gradeStepPct: 0.1,
@@ -2685,6 +2685,8 @@
     }
 
     const CAL_SPEED_MS = 8.0, CAL_CADENCE_RPM = 78;   // must match VirtualGears DEFAULTS
+    // Only a guard against infinite force at standstill (power / speed). The torque you apply is what you apply.
+    const PEAK_TORQUE_NM = 160;
 
     /**
      * Bike physics. Pedalling: cadence and gear set a speed ceiling (cadence x metres per crank turn),
@@ -2735,7 +2737,7 @@
             // Freehub: wheel is faster than your legs, so the drive disengages and you coast
             driveF = 0; lim = 'freehub';
           } else {
-            const tCap = maxTorque * Math.min(1, Math.max(0.8, 0.8 + 0.2 * cadNow / 90));
+            const tCap = PEAK_TORQUE_NM;
             const forceTorque = (tCap * 2 * Math.PI) / (60 * Math.max(1e-6, kr));
             const forcePower = (P * eff) / Math.max(v, 0.3);
             driveF = Math.min(forcePower, forceTorque);
